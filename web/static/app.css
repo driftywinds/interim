@@ -665,6 +665,43 @@ table.fs .row-actions {
     color: var(--muted);
 }
 
+.file-hashes {
+    margin: 16px 0 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: var(--notice-bg);
+}
+
+.file-hashes h2 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+
+.file-hashes dl {
+    margin: 0;
+}
+
+.file-hashes dt {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 700;
+    margin-top: 8px;
+}
+
+.file-hashes dt:first-child {
+    margin-top: 0;
+}
+
+.file-hashes dd {
+    margin: 2px 0 0;
+}
+
+.hash-unavailable {
+    color: var(--muted);
+    margin-top: 12px;
+}
+
 .download-back {
     margin-top: 18px;
 }
