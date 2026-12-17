@@ -60,6 +60,20 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		file.Views++
 	}
+	hashes := fileHashes{MD5: file.MD5, SHA256: file.SHA256}
+	hashesUnavailable := false
+	if hashes.MD5 == "" || hashes.SHA256 == "" {
+		computed, err := s.hashObject(r.Context(), file.ObjectKey)
+		if err != nil {
+			s.logger.Warn("hash file for page", "file_id", s.logID(file.ID), "error", err)
+			hashesUnavailable = true
+		} else {
+			hashes = computed
+			if err := s.store.SetFileHashes(r.Context(), file.ID, hashes.MD5, hashes.SHA256); err != nil {
+				s.logger.Warn("save file hashes", "file_id", s.logID(file.ID), "error", err)
+			}
+		}
+	}
 	view := FilePageView{
 		PageData:          page,
 		ID:                file.ID,
@@ -68,6 +82,9 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 		ContentType:       file.ContentType,
 		CreatedAt:         file.CreatedAt,
 		ExpiresAt:         file.ExpiresAt,
+		MD5:               hashes.MD5,
+		SHA256:            hashes.SHA256,
+		HashesUnavailable: hashesUnavailable,
 		ExpiresUnix:       file.ExpiresAt.Unix(),
 		ExpiresIn:         expiresIn(file.ExpiresAt),
 		NeverExpires:      neverExpiresAt(file.ExpiresAt),
