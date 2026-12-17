@@ -219,3 +219,6 @@ function errorResponse(status, message, env, request) {
     addCORS(headers, env, request);
     return new Response(message + "\n", { status, headers });
 }
+
+// Exported for unit tests; the Worker entry point is the default export above.
+export { verifyToken, validObjectKey, objectURL, contentDisposition };

@@ -174,3 +174,16 @@ Cloudflare's Free/Pro/Business CDN terms may restrict applications serving
 disproportionate amounts of large files or video. The B2 Bandwidth Alliance does
 not override Cloudflare's terms. Review Cloudflare's delivery policy before
 using this for a large public file host.
+
+## Local checks
+
+```sh
+npm ci
+node --check src/index.js
+npm test
+```
+
+`npm test` runs the Node built-in test runner over `test/*.test.js`. Unit tests
+cover token verification, object-key validation, URL construction, and
+`Content-Disposition` formatting. They do not exercise a real Cloudflare or B2
+deployment.
