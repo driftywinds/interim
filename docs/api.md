@@ -97,9 +97,28 @@ tell whether each download-link request slides the file expiry. `GET
 `never_expires: true` when the uploader's hash has unlimited retention. File
 objects also report `views` (file page opens) and `downloads` (download starts).
 
-Rate limits apply to user-hash creation, upload-intent creation, download-link
-creation, and admin login. Errors use
-`{"error":{"code","message","request_id"}}`.
+Rate limits use per-client-IP token buckets with continuous refill. A bucket
+starts full at its limit, so a client may burst up to that limit; denied
+requests do not consume tokens. `429` responses include `Retry-After` seconds
+until the next token is available.
+
+- File pages (`GET /f/{id}`) and public metadata (`GET /api/v1/files/{id}`)
+  share 120 requests/minute per client IP. Missing IDs and other failed lookups
+  count.
+- Page and API download-link issuance share 120 requests/10 minutes per client
+  IP.
+- Delete attempts are limited to 30 requests/10 minutes per client IP.
+- Upload status, completion, and abort share a 600 requests/minute per-client-IP
+  outer budget before upload-token authentication; existing per-intent budgets
+  still apply. Multipart part-URL and part-report calls have a 3000
+  requests/minute per-client-IP outer budget plus their per-intent budgets.
+- User-hash creation (8/hour), status (60/minute), health (60/minute), upload
+  intent creation (120/10 minutes), and other route-specific budgets are
+  unchanged. Admin login and setup remain separately throttled.
+
+Rate-limit state is bounded per process; least-recently-used buckets can be
+evicted, so these limits are abuse controls rather than exact global quotas.
+Errors use `{"error":{"code","message","request_id"}}`.
 
 The upload allowlist and admin-side key generation are described in
 [Admin](admin.md). Quota and expiry behavior is in

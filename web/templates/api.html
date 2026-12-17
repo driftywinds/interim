@@ -291,6 +291,12 @@ X-Delete-Token: token_from_intent</code></pre>
         <tr><td>507</td><td><code>storage_full</code></td><td>No storage capacity available.</td></tr>
         </tbody>
     </table>
+    <p>Rate limits use token buckets that refill continuously. Public file pages
+    and metadata share 120 requests/minute per client IP; downloads use 120/10
+    minutes per IP; deletes use 30/10 minutes per IP. Upload status, completion,
+    and abort share a 600 requests/minute per-IP outer limit before token
+    authentication. A denied request returns <code>429 rate_limited</code> with
+    <code>Retry-After</code> seconds until the next token.</p>
     <p>Errors use a single envelope:</p>
     <pre><code>{
   "error": {
