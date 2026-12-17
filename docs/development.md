@@ -8,6 +8,10 @@ go vet ./...
 go run ./cmd/interim
 ```
 
+Every major change is delivered as a pull request with its own unit tests, and
+CI must pass before the PR can merge. See [Contributing](../CONTRIBUTING.md)
+for the pull-request rules.
+
 The test suite uses an in-memory fake object store and covers setup token
 enforcement, auth, upload-intent creation, staging-to-live copy-on-complete,
 single-PUT completion, multipart part URLs/reporting/status/completion/abort,
@@ -24,6 +28,15 @@ Build the binary directly:
 
 ```sh
 CGO_ENABLED=0 go build -trimpath -o bin/interim ./cmd/interim
+```
+
+Worker:
+
+```sh
+cd worker
+npm ci
+node --check src/index.js
+npm test
 ```
 
 For runtime settings, see [Configuration](configuration.md). For production
