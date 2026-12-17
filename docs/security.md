@@ -79,9 +79,16 @@
   refuses to run when the database knows no objects under the prefix or when
   more than half of the listed objects are unknown. Use a dedicated bucket and
   prefix; never share them with another instance or application.
-- Multipart part URL/report/status/complete/abort endpoints have per-intent and
-  per-IP rate budgets. Abort failures keep the intent pending rather than losing
-  the provider upload ID; the janitor retries and also aborts unknown provider
+- General request limiting uses per-IP token buckets in bounded, sharded
+  in-memory maps with O(1) least-recently-used eviction. The public file page
+  and metadata endpoint share 120 requests/minute per IP; delete attempts are
+  limited to 30 requests/10 minutes per IP. Upload status/completion/abort have
+  a shared 600 requests/minute per-IP guard before upload-token authentication,
+  and multipart part URL/report calls keep a 3000 requests/minute per-IP outer
+  budget. Per-intent budgets still apply. A flood can evict least-recently-used
+  buckets in a shard, but cannot force a full-map scan or block unrelated
+  shards. Abort failures keep the intent pending rather than losing the
+  provider upload ID; the janitor retries and also aborts unknown provider
   multipart uploads under the configured prefix.
 - Responses set a restrictive CSP, `nosniff`, frame denial, and
   `Referrer-Policy: no-referrer`. `connect-src` is narrowed to the configured S3

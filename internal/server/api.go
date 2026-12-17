@@ -382,6 +382,11 @@ func (s *Server) fileDTO(file store.File) fileDTO {
 }
 
 func (s *Server) handleFileMetadata(w http.ResponseWriter, r *http.Request) {
+	if allowed, retry := s.limiter.allow("file-read:"+s.clientIP(r), 120, time.Minute); !allowed {
+		w.Header().Set("Retry-After", retryString(retry))
+		s.writeAPIError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many file requests. Try again shortly.")
+		return
+	}
 	file, err := s.store.FileByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -476,7 +481,7 @@ func (s *Server) handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
-	if allowed, retry := s.limiter.allow("deletefile:"+s.clientIP(r)+":"+r.PathValue("id"), 30, 10*time.Minute); !allowed {
+	if allowed, retry := s.limiter.allow("deletefile:"+s.clientIP(r), 30, 10*time.Minute); !allowed {
 		w.Header().Set("Retry-After", retryString(retry))
 		s.writeAPIError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many delete attempts. Try again shortly.")
 		return

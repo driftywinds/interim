@@ -29,6 +29,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
+	if allowed, retry := s.limiter.allow("file-read:"+s.clientIP(r), 120, time.Minute); !allowed {
+		w.Header().Set("Retry-After", retryString(retry))
+		s.renderError(w, r, http.StatusTooManyRequests, "Slow down", "Too many file requests were sent from this address. Try again shortly.")
+		return
+	}
 	file, err := s.store.FileByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
