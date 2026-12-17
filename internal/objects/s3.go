@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net"
@@ -67,6 +68,7 @@ type Store interface {
 	PresignPut(ctx context.Context, key, contentType, contentDisposition string, contentLength int64, ttl time.Duration) (string, time.Time, error)
 	PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, time.Time, error)
 	Head(ctx context.Context, key string) (ObjectInfo, error)
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	List(ctx context.Context, prefix string) ([]ObjectInfo, error)
 	Health(ctx context.Context) error
 }
@@ -418,6 +420,20 @@ func (s *S3Store) Head(ctx context.Context, key string) (ObjectInfo, error) {
 		info.LastModified = output.LastModified.UTC()
 	}
 	return info, nil
+}
+
+func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		if isNotFound(err) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("open object: %w", err)
+	}
+	return output.Body, nil
 }
 
 func (s *S3Store) List(ctx context.Context, prefix string) ([]ObjectInfo, error) {

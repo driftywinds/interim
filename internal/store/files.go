@@ -14,7 +14,8 @@ var (
 )
 
 const fileColumns = `f.id, f.object_key, f.api_key_id, f.original_name, f.content_type,
-	f.size, f.view_count, f.download_count, f.delete_token_hash, f.created_at, f.expires_at, f.retention_seconds, f.deleting_at`
+	f.md5, f.sha256, f.size, f.view_count, f.download_count, f.delete_token_hash, f.created_at,
+	f.expires_at, f.retention_seconds, f.deleting_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -27,7 +28,8 @@ func scanFile(scanner rowScanner) (File, error) {
 	var retention, deleting sql.NullInt64
 	err := scanner.Scan(
 		&file.ID, &file.ObjectKey, &apiKeyID, &file.OriginalName, &file.ContentType,
-		&file.Size, &file.Views, &file.Downloads, &file.DeleteTokenHash, &created, &expires, &retention, &deleting,
+		&file.MD5, &file.SHA256, &file.Size, &file.Views, &file.Downloads, &file.DeleteTokenHash,
+		&created, &expires, &retention, &deleting,
 	)
 	if err != nil {
 		return File{}, err
@@ -43,6 +45,24 @@ func scanFile(scanner rowScanner) (File, error) {
 	}
 	file.DeletingAt = nullableUnix(deleting)
 	return file, nil
+}
+
+func (s *Store) SetFileHashes(ctx context.Context, id, md5Hex, sha256Hex string) error {
+	result, err := s.db.ExecContext(ctx,
+		"UPDATE files SET md5 = ?, sha256 = ? WHERE id = ?",
+		md5Hex, sha256Hex, id,
+	)
+	if err != nil {
+		return fmt.Errorf("set file hashes: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set file hashes rows: %w", err)
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ReserveStorage atomically reserves capacity. A single INSERT ... SELECT keeps
@@ -324,7 +344,8 @@ func (s *Store) ListFilesAdmin(ctx context.Context, filter FileFilter) ([]AdminF
 		var retention, deleting sql.NullInt64
 		if err := rows.Scan(
 			&adminFile.ID, &adminFile.ObjectKey, &apiKeyID, &adminFile.OriginalName,
-			&adminFile.ContentType, &adminFile.Size, &adminFile.Views, &adminFile.Downloads,
+			&adminFile.ContentType, &adminFile.MD5, &adminFile.SHA256, &adminFile.Size,
+			&adminFile.Views, &adminFile.Downloads,
 			&adminFile.DeleteTokenHash, &created, &expires, &retention, &deleting,
 			&adminFile.KeyPrefix, &adminFile.KeyName,
 		); err != nil {
