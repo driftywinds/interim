@@ -45,6 +45,8 @@ type File struct {
 	OriginalName    string
 	ContentType     string
 	Size            int64
+	MD5             string
+	SHA256          string
 	Views           int64
 	Downloads       int64
 	DeleteTokenHash []byte

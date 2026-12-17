@@ -7,6 +7,14 @@ the object is verified. The actual object size is checked with `HeadObject` at
 completion and must match the declared size exactly; a mismatch is rejected and
 the staging object is deleted.
 
+File checksums are cached metadata, not part of quota accounting. When a live
+file page needs hashes that are not cached, interim streams the stored object
+through the server to compute MD5 and SHA-256 and stores them in `files.md5`
+and `files.sha256`. This can add a full-object read (storage egress and page
+latency) on that page view; later views read only SQLite. Files that predate the
+checksum columns are filled in lazily the same way. A failed read does not block
+the download and leaves the hashes empty so the next view retries.
+
 Set `MAX_STORAGE=0` (or `MAX_STORAGE=unlimited`) to disable the global cap. The
 per-file limit still applies, the API reports `storage.unlimited: true`, and the
 home page hides the storage panel and capacity warning.

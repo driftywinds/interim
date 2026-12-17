@@ -22,6 +22,7 @@ Docker as the primary deployment target.
 - Optional S3 multipart uploads with configurable part size and resumable
   browser sessions for large files.
 - Private bucket downloads with expiring signed or Worker-proxied URLs.
+- MD5 and SHA-256 checksums shown on each live file's download page.
 - Configurable retention, optionally extended on every download, plus per-file
   limits, per-hash overrides, and total storage caps.
 - First-run admin setup, file management, and a background janitor.

@@ -131,6 +131,107 @@ func TestOpenMigratesLegacyAPIKeysAsUnapproved(t *testing.T) {
 	}
 }
 
+func TestOpenAddsFileHashColumns(t *testing.T) {
+	assertHashColumns := func(t *testing.T, st *Store) {
+		t.Helper()
+		for _, column := range []string{"md5", "sha256"} {
+			var count int
+			if err := st.db.QueryRow(
+				"SELECT COUNT(*) FROM pragma_table_info('files') WHERE name = ?", column,
+			).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != 1 {
+				t.Fatalf("files table missing column %q", column)
+			}
+		}
+		var version int
+		if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if version != 12 {
+			t.Fatalf("schema version = %d, want 12", version)
+		}
+	}
+
+	t.Run("fresh database", func(t *testing.T) {
+		st, err := Open(context.Background(), filepath.Join(t.TempDir(), "fresh.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		assertHashColumns(t, st)
+	})
+
+	t.Run("legacy database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "legacy-files.db")
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(`
+			CREATE TABLE files (
+				id                TEXT PRIMARY KEY,
+				object_key        TEXT NOT NULL UNIQUE,
+				api_key_id        TEXT REFERENCES api_keys(id) ON DELETE SET NULL,
+				original_name     TEXT NOT NULL,
+				content_type      TEXT NOT NULL,
+				size              INTEGER NOT NULL CHECK (size > 0),
+				view_count        INTEGER NOT NULL DEFAULT 0,
+				download_count    INTEGER NOT NULL DEFAULT 0,
+				delete_token_hash BLOB NOT NULL,
+				created_at        INTEGER NOT NULL,
+				expires_at        INTEGER NOT NULL,
+				retention_seconds INTEGER,
+				deleting_at       INTEGER
+			);
+			INSERT INTO files
+				(id, object_key, original_name, content_type, size, delete_token_hash,
+				 created_at, expires_at)
+				VALUES ('legacy-file', 'files/legacy', 'legacy.bin', 'application/octet-stream',
+				        3, X'00', 1, 9999999999);
+		`)
+		if err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		st, err := Open(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		assertHashColumns(t, st)
+
+		file, err := st.FileByID(context.Background(), "legacy-file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.OriginalName != "legacy.bin" || file.MD5 != "" || file.SHA256 != "" {
+			t.Fatalf("migrated legacy file = %+v", file)
+		}
+		if err := st.SetFileHashes(
+			context.Background(),
+			file.ID,
+			"900150983cd24fb0d6963f7d28e17f72",
+			"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+		); err != nil {
+			t.Fatal(err)
+		}
+		file, err = st.FileByID(context.Background(), "legacy-file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.MD5 != "900150983cd24fb0d6963f7d28e17f72" ||
+			file.SHA256 != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+			t.Fatalf("stored legacy hashes = %q / %q", file.MD5, file.SHA256)
+		}
+	})
+}
+
 func TestFileDeletionClaimBlocksExtension(t *testing.T) {
 	st, err := Open(context.Background(), filepath.Join(t.TempDir(), "claim.db"))
 	if err != nil {
