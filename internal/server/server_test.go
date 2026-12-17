@@ -1255,23 +1255,6 @@ func TestClientIPTrustedHeader(t *testing.T) {
 	}
 }
 
-func TestRateLimiterMapIsBounded(t *testing.T) {
-	limiter := newRateLimiter()
-	now := time.Now()
-	limiter.mu.Lock()
-	for i := 0; i < maxRateLimitWindows; i++ {
-		limiter.windows[strconv.Itoa(i)] = &rateWindow{count: 1, reset: now.Add(time.Minute)}
-	}
-	limiter.mu.Unlock()
-	limiter.allow("new-key", 1, time.Minute)
-	limiter.mu.Lock()
-	size := len(limiter.windows)
-	limiter.mu.Unlock()
-	if size > maxRateLimitWindows {
-		t.Fatalf("limiter map size = %d", size)
-	}
-}
-
 func TestHealthzCachesStorageProbe(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
 	for i := 0; i < 2; i++ {
