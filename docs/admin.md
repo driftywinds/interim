@@ -19,13 +19,20 @@ instance file-size default (up to the provider limit), and a hash with
 each upload commits, so later edits apply to new files only. Hashes that predate
 this feature inherit the instance defaults until edited.
 
-Admin POSTs are CSRF-protected. Login is rate-limited per IP and per account;
-password minimum is 12 characters. Passwords are bcrypt hashes (cost 12).
+Admin POSTs are CSRF-protected. Login has a per-IP request budget and a
+failure-only per-IP cooldown: after 5 consecutive wrong passwords, delays start
+at 30 seconds and double up to 15 minutes. A successful login clears that
+streak; 24 hours without a failure clears it naturally. There is no global
+hard lockout: a warning is logged when 30 failures occur within 15 minutes, but
+it never blocks the real admin. Password minimum is 12 characters; passwords
+are bcrypt hashes (cost 12).
 Sessions have an absolute `ADMIN_SESSION_TTL` and an idle
 `ADMIN_IDLE_TIMEOUT`. **Logout** ends the current session; **Sign out
 everywhere** revokes every session for the admin. The **Admin password** form
 changes the password after verifying the current one and revokes every session,
-including the current browser. There is intentionally only one admin account.
+including the current browser. Password-change attempts have their own per-IP
+request budget and a failure-only cooldown keyed by the admin session. There is
+intentionally only one admin account.
 
 When `PUBLIC_UPLOADS_ENABLED=false`, only approved hashes can upload. Hashes
 that existed before the switch are not grandfathered in, so approve them from
