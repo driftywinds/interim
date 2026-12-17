@@ -25,14 +25,25 @@
 
         <p class="file-stats">{{plural .Views "view" "views"}} · {{plural .Downloads "download" "downloads"}}</p>
 
+        {{if .HashesUnavailable}}
+        <p class="hash-unavailable">File hashes are temporarily unavailable. Refresh the page to try again.</p>
+        {{else if and .MD5 .SHA256}}
+        <section class="file-hashes" aria-labelledby="file-hashes-title">
+            <h2 id="file-hashes-title">File hashes</h2>
+            <dl>
+                <dt>MD5</dt>
+                <dd><code>{{.MD5}}</code></dd>
+                <dt>SHA-256</dt>
+                <dd><code>{{.SHA256}}</code></dd>
+            </dl>
+        </section>
+        {{end}}
+
+        {{if not .NeverExpires}}
         <div class="warn">
-            <p class="lede">A friendly reminder.</p>
-            <ul>
-                {{if not .NeverExpires}}<li>This file is removed automatically {{.FileRetentionRule}}.</li>{{end}}
-                {{if and .ExtendRetentionOnDownload (not .NeverExpires)}}<li>Each download extends the deadline to {{.RetentionLabel}} from that download.</li>{{end}}
-                <li>If you need it later, download it now.</li>
-            </ul>
+            <p><strong>Tip</strong> This file is removed automatically {{.FileRetentionRule}}.</p>
         </div>
+        {{end}}
     {{end}}
 </div>
 {{end}}

@@ -37,6 +37,16 @@ The download page never receives or displays the delete token. Its download
 button links to a server endpoint that creates a fresh download link and
 redirects to it. Direct object URLs do not exist in the HTML.
 
+Each live file page shows the file's MD5 and SHA-256 checksums. They are
+computed from the stored object on the first live page view that needs them and
+cached in SQLite. Files that predate checksums are filled in the same way. If
+the stored object cannot be read, the page still offers the download and says
+the hashes are temporarily unavailable; a later refresh retries.
+
+The expiry tip uses the file's stored retention rule, including the per-file
+snapshot. It reads, for example, “Tip This file is removed automatically 10 days
+after the last download.” Files that never expire omit the tip.
+
 Each file page shows a view counter and a download counter. A view is counted
 when the page is opened for a live (non-expired) file. A download is counted
 when the server issues a download link, which is the last point the app can

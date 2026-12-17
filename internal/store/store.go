@@ -60,7 +60,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 11"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 12"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("set schema version: %w", err)
 	}
@@ -110,6 +110,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	if err := ensureColumn(ctx, db, "files", "download_count",
 		`ALTER TABLE files ADD COLUMN download_count INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := ensureColumn(ctx, db, "files", "md5",
+		`ALTER TABLE files ADD COLUMN md5 TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := ensureColumn(ctx, db, "files", "sha256",
+		`ALTER TABLE files ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if err := ensureColumn(ctx, db, "api_keys", "max_file_size",

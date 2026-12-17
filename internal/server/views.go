@@ -56,6 +56,9 @@ type FilePageView struct {
 	ContentType       string
 	CreatedAt         time.Time
 	ExpiresAt         time.Time
+	MD5               string
+	SHA256            string
+	HashesUnavailable bool
 	ExpiresUnix       int64
 	ExpiresIn         string
 	NeverExpires      bool

@@ -20,9 +20,10 @@ retention, orphan multipart sweeping, endpoint rate limits, multipart janitor
 cleanup, idempotent completion, direct upload verification, ownership,
 per-client and global quota rejection, abort, janitor expiry, orphan sweeping,
 expiry cleanup, admin deletion, restricted-upload enforcement, admin-generated
-hashes, approval changes, trusted-proxy parsing, cookie naming, and schema
-migrations. S3 integration, CORS, CopyObject, multipart, and presigned PUT
-behaviour must be tested against your provider.
+hashes, approval changes, trusted-proxy parsing, cookie naming, file checksum
+calculation and lazy caching, and schema migrations. S3 integration, CORS,
+CopyObject, multipart, and presigned PUT behaviour must be tested against your
+provider.
 
 Build the binary directly:
 
