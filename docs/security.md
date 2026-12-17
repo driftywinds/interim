@@ -49,10 +49,12 @@
   cookie names. Sessions have absolute and idle timeouts; `/admin/logout-all`
   revokes every session for the admin. Changing the password verifies the
   current password, rehashes with bcrypt cost 12, and revokes all sessions.
-- Login has a per-IP counter and a separate per-account counter. Both use a
-  second limiter that a flood cannot evict; failed-login logs contain a hash of
-  the attempted username, not the raw text. Passwords must be at least 12
-  characters.
+- Login uses a per-IP request limiter and failure-only exponential cooldown;
+  it never uses a global hard lockout that outsiders could pin. A global
+  failure-spike warning is observation-only. Password changes use their own
+  per-IP request budget and failure cooldown keyed by the admin session.
+  Failed-login logs contain a hash of the attempted username, not the raw text.
+  Passwords must be at least 12 characters.
 - Generated user hashes are held server-side for the one-time admin flash; the
   raw hash is not placed in a cookie.
 - The anonymous user hash, per-file delete tokens, and resumable multipart upload
