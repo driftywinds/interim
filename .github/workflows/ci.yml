@@ -70,3 +70,6 @@ jobs:
 
       - name: Check worker syntax
         run: node --check src/index.js
+
+      - name: Test worker
+        run: npm test

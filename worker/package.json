@@ -9,7 +9,8 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev"
+    "dev": "wrangler dev",
+    "test": "node --test"
   },
   "dependencies": {
     "aws4fetch": "^1.0.20"
