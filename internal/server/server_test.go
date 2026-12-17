@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -58,6 +59,8 @@ type fakeStore struct {
 	presignPutLength int64
 	presignPutCalls  int
 	beforeCopy       func()
+	openCalls        int
+	openErr          error
 }
 
 func newFakeStore() *fakeStore {
@@ -243,6 +246,32 @@ func (f *fakeStore) Head(ctx context.Context, key string) (objects.ObjectInfo, e
 		ETag:         object.etag,
 		LastModified: object.lastModified,
 	}, nil
+}
+
+func (f *fakeStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.openCalls++
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	object, ok := f.objects[key]
+	if !ok {
+		return nil, objects.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(append([]byte(nil), object.data...))), nil
+}
+
+func (f *fakeStore) setOpenErr(err error) {
+	f.mu.Lock()
+	f.openErr = err
+	f.mu.Unlock()
+}
+
+func (f *fakeStore) openCallCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.openCalls
 }
 
 func (f *fakeStore) List(ctx context.Context, prefix string) ([]objects.ObjectInfo, error) {
@@ -831,6 +860,17 @@ func TestMultipartUploadResumeAndComplete(t *testing.T) {
 	}
 	if parts, err := env.store.UploadParts(context.Background(), intent.UploadID); err != nil || len(parts) != 0 {
 		t.Fatalf("upload parts after commit = %+v, %v", parts, err)
+	}
+	status, page := getBody(t, env.client, env.http.URL+"/f/"+intent.UploadID)
+	if status != http.StatusOK {
+		t.Fatalf("multipart file page status = %d", status)
+	}
+	multipartData := []byte("abcdefg")
+	md5Sum := md5.Sum(multipartData)
+	shaSum := sha256.Sum256(multipartData)
+	if !bytes.Contains([]byte(page), []byte(hex.EncodeToString(md5Sum[:]))) ||
+		!bytes.Contains([]byte(page), []byte(hex.EncodeToString(shaSum[:]))) {
+		t.Fatal("multipart file page did not show the assembled object's hashes")
 	}
 }
 
@@ -1556,6 +1596,135 @@ func TestFileViewAndDownloadCounters(t *testing.T) {
 	}
 }
 
+func TestFilePageShowsHashesAndCachesThem(t *testing.T) {
+	env := newTestEnv(t, 20<<20, 5<<20)
+	data := []byte("hello interim")
+	result := env.upload(t, "", "hashed.txt", data)
+	if result.Status != http.StatusCreated {
+		t.Fatalf("upload status = %d: %s", result.Status, result.Body)
+	}
+
+	file, err := env.store.FileByID(context.Background(), result.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.MD5 != "" || file.SHA256 != "" {
+		t.Fatalf("upload computed hashes before the page was viewed: %q / %q", file.MD5, file.SHA256)
+	}
+	if got := env.fake.openCallCount(); got != 0 {
+		t.Fatalf("upload opened the object %d times, want 0", got)
+	}
+
+	status, body := getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("file page status = %d", status)
+	}
+	md5Sum := md5.Sum(data)
+	shaSum := sha256.Sum256(data)
+	md5Hex := hex.EncodeToString(md5Sum[:])
+	shaHex := hex.EncodeToString(shaSum[:])
+	for _, want := range []string{
+		"File hashes",
+		"<dt>MD5</dt>",
+		"<dd><code>" + md5Hex + "</code></dd>",
+		"<dt>SHA-256</dt>",
+		"<dd><code>" + shaHex + "</code></dd>",
+	} {
+		if !bytes.Contains([]byte(body), []byte(want)) {
+			t.Errorf("file page missing %q", want)
+		}
+	}
+	file, err = env.store.FileByID(context.Background(), result.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.MD5 != md5Hex || file.SHA256 != shaHex {
+		t.Fatalf("cached hashes = %q / %q, want %q / %q", file.MD5, file.SHA256, md5Hex, shaHex)
+	}
+	if got := env.fake.openCallCount(); got != 1 {
+		t.Fatalf("object opens after first page view = %d, want 1", got)
+	}
+
+	status, _ = getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("second file page status = %d", status)
+	}
+	if got := env.fake.openCallCount(); got != 1 {
+		t.Fatalf("cached hashes reopened the object: %d opens", got)
+	}
+}
+
+func TestFilePageHashFailureStillOffersDownload(t *testing.T) {
+	env := newTestEnv(t, 20<<20, 5<<20)
+	data := []byte("retry the checksums")
+	result := env.upload(t, "", "unavailable-hashes.txt", data)
+	if result.Status != http.StatusCreated {
+		t.Fatalf("upload status = %d: %s", result.Status, result.Body)
+	}
+	env.fake.setOpenErr(errors.New("provider read failed"))
+
+	status, body := getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("file page status = %d", status)
+	}
+	if !bytes.Contains([]byte(body), []byte("Download File")) {
+		t.Fatal("file page hid the download after checksum failure")
+	}
+	if !bytes.Contains([]byte(body), []byte("File hashes are temporarily unavailable")) {
+		t.Fatal("file page did not report unavailable hashes")
+	}
+	file, err := env.store.FileByID(context.Background(), result.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.MD5 != "" || file.SHA256 != "" {
+		t.Fatalf("failed checksum read stored partial values: %q / %q", file.MD5, file.SHA256)
+	}
+
+	env.fake.setOpenErr(nil)
+	status, body = getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("retried file page status = %d", status)
+	}
+	md5Sum := md5.Sum(data)
+	shaSum := sha256.Sum256(data)
+	if !bytes.Contains([]byte(body), []byte(hex.EncodeToString(md5Sum[:]))) ||
+		!bytes.Contains([]byte(body), []byte(hex.EncodeToString(shaSum[:]))) {
+		t.Fatal("retried file page did not show the computed hashes")
+	}
+	if got := env.fake.openCallCount(); got != 2 {
+		t.Fatalf("object opens after retry = %d, want 2", got)
+	}
+}
+
+func TestFilePageExpiryTipUsesFileRetention(t *testing.T) {
+	env := newTestEnv(t, 20<<20, 5<<20)
+	env.server.cfg.Retention = 10 * 24 * time.Hour
+	env.server.cfg.ExtendRetentionOnDownload = true
+	result := env.upload(t, "", "tipped.txt", []byte("tip"))
+	if result.Status != http.StatusCreated {
+		t.Fatalf("upload status = %d: %s", result.Status, result.Body)
+	}
+
+	status, body := getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("file page status = %d", status)
+	}
+	if !bytes.Contains([]byte(body), []byte("<strong>Tip</strong> This file is removed automatically 10 days after the last download.")) {
+		t.Fatalf("file page missing simplified tip: %s", body)
+	}
+	for _, unwanted := range []string{
+		"A friendly reminder",
+		"Each download extends the deadline",
+		"If you need it later",
+		"download it now",
+	} {
+		if bytes.Contains([]byte(body), []byte(unwanted)) {
+			t.Errorf("file page still contains %q", unwanted)
+		}
+	}
+}
+
 func TestUploadUsesConfiguredRetention(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
 	env.server.cfg.Retention = 12 * time.Hour
@@ -1792,6 +1961,9 @@ func TestPerKeyFileSizeAndRetentionLimits(t *testing.T) {
 	status, filePage = getBody(t, env.client, env.http.URL+"/f/"+unlimited.ID)
 	if status != http.StatusOK || !bytes.Contains([]byte(filePage), []byte("This file does not expire")) {
 		t.Fatalf("never-expiring file page = %d", status)
+	}
+	if bytes.Contains([]byte(filePage), []byte("<strong>Tip</strong>")) {
+		t.Fatal("never-expiring file page showed a removal tip")
 	}
 	file, err = env.store.FileByID(context.Background(), unlimited.ID)
 	if err != nil {
