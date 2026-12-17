@@ -14,11 +14,6 @@ const (
 	rateLimitShardCapacity = maxRateLimitBuckets / rateLimitShardCount
 )
 
-type rateWindow struct {
-	count int
-	reset time.Time
-}
-
 type tokenBucket struct {
 	tokens   float64
 	capacity float64
