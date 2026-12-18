@@ -38,7 +38,7 @@ automatically for local runs, and Compose uses it via `env_file`. See
 | `MULTIPART_THRESHOLD` | no | `64MB` | Size above which multipart is used. `0` makes every upload multipart. Max 5GB. |
 | `MULTIPART_PART_SIZE` | no | `16MB` | Requested part size. 5MB–5GB; raised automatically for the 10,000-part limit. |
 | `MULTIPART_CONCURRENCY` | no | `3` | Browser part parallelism, 1–8. |
-| `MULTIPART_SIGN_PART_LENGTH` | no | `true` | Sign the exact part Content-Length into presigned URLs. Disable only if the provider cannot verify signed Content-Length. |
+| `MULTIPART_SIGN_PART_LENGTH` | no | `true` | Sign the exact part Content-Length into presigned URLs. When false, the fast janitor audits up to 100 pending multipart uploads per pass with `ListParts` and aborts out-of-bound provider-reported parts; this is asynchronous detection, not a hard cap, so require provider-side part limits. |
 | `MAX_PENDING_UPLOADS_PER_CLIENT` | no | `2` | Pending intent cap per approved hash or per client network. `0` disables. Unapproved/self-service hashes share the per-IP bucket. |
 | `MAX_RESERVED_BYTES_PER_CLIENT` | no | `MAX_FILE_SIZE` | Reserved-byte cap per approved hash or per client network. `0` disables. A per-hash file-size grant can raise this for that hash. |
 | `MAX_STORAGE` | no | `20GB` | Hard total cap, binary units. Set to `0` or `unlimited` to disable the global cap. |

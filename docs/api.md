@@ -75,6 +75,9 @@ live object (no second copy). The final `HeadObject` size check still runs. A
 provider-side size or ETag mismatch returns `413 part_size_mismatch`. A failed
 part can be retried independently; `GET status_url` lets a client resume after
 reload.
+When part-length signing is disabled, the janitor may fail an intent
+asynchronously after it observes an oversized provider part; later upload calls
+return `410 upload_closed`. The audit is detection, not a provider-side hard cap.
 
 ## Endpoints
 

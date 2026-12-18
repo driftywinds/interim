@@ -345,6 +345,23 @@ func providerPartsMatch(intent store.UploadIntent, reported []store.UploadPart, 
 	return true
 }
 
+// providerPartsWithinDeclaredBounds is the early-audit predicate used when
+// MULTIPART_SIGN_PART_LENGTH is disabled. Smaller/incomplete parts may still
+// be uploaded, but no provider-listed part may be for an unknown number or
+// larger than the part size reserved for that number.
+func providerPartsWithinDeclaredBounds(intent store.UploadIntent, provider []objects.MultipartPartInfo) bool {
+	if intent.PartCount < 1 || intent.PartSize <= 0 {
+		return false
+	}
+	for _, part := range provider {
+		position := int(part.PartNumber)
+		if position < 1 || position > intent.PartCount || part.Size <= 0 || part.Size > expectedPartSize(intent, position) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) multipartPartSize(size int64) int64 {
 	partSize := s.cfg.MultipartPartSize
 	if partSize <= 0 {
@@ -997,27 +1014,31 @@ func (s *Server) expireUploadIntent(ctx context.Context, intent store.UploadInte
 }
 
 func (s *Server) failUploadIntent(intent store.UploadIntent, reason string) {
+	s.failUploadIntentWithClaim(intent, claimCompleting, reason)
+}
+
+func (s *Server) failUploadIntentWithClaim(intent store.UploadIntent, claim, reason string) {
 	s.logger.Warn("upload failed verification", "upload_id", s.logID(intent.ID), "reason", reason)
 	deleteCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := s.abortMultipartObject(intent.ObjectKey, intent.MultipartUploadID); err != nil {
 		s.logger.Error("abort failed multipart upload", "upload_id", s.logID(intent.ID), "error", err)
-		s.releaseUploadClaim(intent.ID, claimCompleting)
+		s.releaseUploadClaim(intent.ID, claim)
 		return
 	}
 	if err := s.objects.Delete(deleteCtx, intent.ObjectKey); err != nil {
 		s.logger.Error("delete failed upload object", "upload_id", s.logID(intent.ID), "error", err)
-		s.releaseUploadClaim(intent.ID, claimCompleting)
+		s.releaseUploadClaim(intent.ID, claim)
 		return
 	}
-	closed, err := s.store.CloseUploadIntent(deleteCtx, intent.ID, claimCompleting, "failed", s.now(), s.stagingHoldUntil(intent))
+	closed, err := s.store.CloseUploadIntent(deleteCtx, intent.ID, claim, "failed", s.now(), s.stagingHoldUntil(intent))
 	if err != nil {
 		s.logger.Error("close failed upload", "upload_id", s.logID(intent.ID), "error", err)
-		s.releaseUploadClaim(intent.ID, claimCompleting)
+		s.releaseUploadClaim(intent.ID, claim)
 		return
 	}
 	if !closed {
-		s.releaseUploadClaim(intent.ID, claimCompleting)
+		s.releaseUploadClaim(intent.ID, claim)
 	}
 }
 

@@ -63,6 +63,9 @@ Completion also calls `ListParts` and compares provider-reported sizes and
 ETags against the recorded parts before assembly. The main read/write identity
 therefore needs `ListParts` and `ListBucketMultipartUploads` in addition to the
 existing object permissions; the write-only upload identity does not.
+If part-length signing is disabled, completion and the fast janitor's
+`ListParts` audit still cancel out-of-bound uploads, but require a
+provider-enforced part-size cap because an oversized part may be accepted first.
 
 ## Required bucket CORS
 

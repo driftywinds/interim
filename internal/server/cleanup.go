@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	janitorInterval         = time.Minute
-	deepSweepInterval       = 30 * time.Minute
-	orphanObjectGrace       = 15 * time.Minute
-	terminalIntentRetention = 24 * time.Hour
-	janitorBatchSize        = 100
-	janitorBatchesPerPass   = 10
-	orphanSweepDeleteLimit  = 100
+	janitorInterval             = time.Minute
+	deepSweepInterval           = 30 * time.Minute
+	orphanObjectGrace           = 15 * time.Minute
+	terminalIntentRetention     = 24 * time.Hour
+	janitorBatchSize            = 100
+	janitorBatchesPerPass       = 10
+	orphanSweepDeleteLimit      = 100
+	unsignedMultipartAuditLimit = 100
 )
 
 func (s *Server) cleanupExpiredUploadIntents(ctx context.Context) (int, error) {
@@ -421,6 +422,61 @@ func (s *Server) cleanupExpiredFiles(ctx context.Context) (int, error) {
 	return deleted, firstErr
 }
 
+// auditUnsignedMultipartUploads closes the unbounded-provider-part window when
+// signed Content-Length cannot be relied on. Every fast janitor pass lists up
+// to 100 pending multipart uploads and compares provider-reported part sizes
+// with the intended bounds. Oversized/invalid provider parts abort the whole
+// upload and release its reservation through the normal failure path.
+func (s *Server) auditUnsignedMultipartUploads(ctx context.Context) (int, error) {
+	if !s.cfg.MultipartEnabled || s.cfg.MultipartSignPartLength {
+		return 0, nil
+	}
+	now := s.now()
+	intents, err := s.store.PendingMultipartUploadIntents(ctx, now, unsignedMultipartAuditLimit)
+	if err != nil {
+		return 0, err
+	}
+	failed := 0
+	var firstErr error
+	for _, intent := range intents {
+		claimed, err := s.store.ClaimUploadIntent(ctx, intent.ID, claimExpiring, now)
+		if err != nil {
+			s.logger.Error("claim upload for multipart size audit", "upload_id", s.logID(intent.ID), "error", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !claimed {
+			continue
+		}
+		listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		providerParts, listErr := s.objects.ListParts(listCtx, intent.ObjectKey, intent.MultipartUploadID)
+		cancel()
+		if listErr != nil {
+			if errors.Is(listErr, objects.ErrNoSuchUpload) {
+				s.logger.Warn("multipart size audit found missing provider upload", "upload_id", s.logID(intent.ID))
+				s.failUploadIntentWithClaim(intent, claimExpiring, "Provider multipart upload disappeared during size audit.")
+				failed++
+				continue
+			}
+			s.logger.Warn("multipart size audit could not list provider parts", "upload_id", s.logID(intent.ID), "error", listErr)
+			s.releaseUploadClaim(intent.ID, claimExpiring)
+			if firstErr == nil {
+				firstErr = listErr
+			}
+			continue
+		}
+		if !providerPartsWithinDeclaredBounds(intent, providerParts) {
+			s.failUploadIntentWithClaim(intent, claimExpiring, "Provider part reported outside the declared bounds during size audit.")
+			failed++
+			continue
+		}
+		s.releaseUploadClaim(intent.ID, claimExpiring)
+	}
+	return failed, firstErr
+}
+
 // MaintenanceOnce is the fast lane: expired intents, expired files, sessions,
 // and old terminal intent rows. It runs every minute and at startup.
 func (s *Server) MaintenanceOnce(ctx context.Context) {
@@ -429,6 +485,11 @@ func (s *Server) MaintenanceOnce(ctx context.Context) {
 		s.logger.Warn("expired upload intent cleanup incomplete", "error", err)
 	} else if count > 0 {
 		s.logger.Info("janitor expired uploads", "count", count)
+	}
+	if aborted, err := s.auditUnsignedMultipartUploads(ctx); err != nil {
+		s.logger.Warn("multipart size audit incomplete", "error", err)
+	} else if aborted > 0 {
+		s.logger.Warn("janitor aborted multipart uploads exceeding declared part bounds", "count", aborted)
 	}
 	if count, err := s.cleanupStagingHolds(ctx); err != nil {
 		s.logger.Warn("staging hold cleanup incomplete", "error", err)
