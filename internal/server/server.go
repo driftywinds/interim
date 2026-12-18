@@ -70,6 +70,7 @@ type Server struct {
 	downloads            *download.Signer
 	limiter              *rateLimiter
 	authLimiter          *rateLimiter
+	activityLimiter      *rateLimiter
 	loginFailures        *authFailureTracker
 	passwordFailures     *authFailureTracker
 	loginFailureObserver *loginFailureObserver
@@ -115,6 +116,7 @@ func New(cfg config.Config, st *store.Store, obj objects.Store, logger *slog.Log
 		downloads:            downloads,
 		limiter:              newRateLimiter(),
 		authLimiter:          newRateLimiter(),
+		activityLimiter:      newRateLimiter(),
 		loginFailures:        newAuthFailureTracker(),
 		passwordFailures:     newAuthFailureTracker(),
 		loginFailureObserver: &loginFailureObserver{},
@@ -122,6 +124,7 @@ func New(cfg config.Config, st *store.Store, obj objects.Store, logger *slog.Log
 		now:                  time.Now,
 		keyFlashes:           make(map[string]adminKeyFlash),
 	}
+	s.activityLimiter.now = func() time.Time { return s.now() }
 	dummy, err := bcrypt.GenerateFromPassword([]byte("interim-dummy-password"), 12)
 	if err != nil {
 		return nil, fmt.Errorf("generate dummy password hash: %w", err)

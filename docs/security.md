@@ -90,6 +90,13 @@
   shards. Abort failures keep the intent pending rather than losing the
   provider upload ID; the janitor retries and also aborts unknown provider
   multipart uploads under the configured prefix.
+- Authenticated API requests share 120 requests/minute per presented user hash
+  and 300 requests/minute per IP before the user-hash database lookup; invalid
+  hashes count. `api_keys.last_used_at` writes are gated to at most once per 5
+  minutes per key and `sessions.last_seen_at` writes to at most once per 30
+  seconds per session, using bounded in-memory token buckets. Losing that state
+  can cause one extra write, but cannot skip session expiry checks. Idle expiry
+  can take effect up to the 30-second cadence early.
 - Responses set a restrictive CSP, `nosniff`, frame denial, and
   `Referrer-Policy: no-referrer`. `connect-src` is narrowed to the configured S3
   origin, or the regional AWS S3 host when `S3_PUBLIC_ENDPOINT` is empty. HSTS

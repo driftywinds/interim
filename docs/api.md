@@ -108,6 +108,11 @@ until the next token is available.
 - Page and API download-link issuance share 120 requests/10 minutes per client
   IP.
 - Delete attempts are limited to 30 requests/10 minutes per client IP.
+- Requests that present a user hash share a 120 requests/minute per-hash bucket
+  and a 300 requests/minute per-client-IP bucket. This guard runs before the
+  user-hash lookup; invalid presented hashes count. Existing upload and delete
+  route budgets still apply. A user hash's `last_used_at` is refreshed at most
+  once every 5 minutes.
 - Upload status, completion, and abort share a 600 requests/minute per-client-IP
   outer budget before upload-token authentication; existing per-intent budgets
   still apply. Multipart part-URL and part-report calls have a 3000
