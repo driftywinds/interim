@@ -247,6 +247,10 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	name := cleanLabel(request.Name)
 	key, rawHash, err := s.newUserHash(r.Context(), name, false, -1, -1)
 	if err != nil {
+		if errors.Is(err, store.ErrUnapprovedKeyLimit) {
+			s.writeAPIError(w, r, http.StatusServiceUnavailable, "key_capacity_reached", "Self-service user-hash capacity is full. Ask the admin for a user hash or try again later.")
+			return
+		}
 		s.logger.Error("create api key", "error", err)
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not create a user hash.")
 		return
@@ -288,7 +292,11 @@ func (s *Server) newUserHash(ctx context.Context, name string, approved bool, ma
 		MaxFileSize:      maxFileSize,
 		RetentionSeconds: retentionSeconds,
 	}
-	if err := s.store.CreateAPIKey(ctx, key); err != nil {
+	limit := int64(0)
+	if !approved {
+		limit = s.cfg.MaxUnapprovedKeys
+	}
+	if err := s.store.CreateAPIKeyWithUnapprovedLimit(ctx, key, limit); err != nil {
 		return store.APIKey{}, "", err
 	}
 	return key, rawHash, nil

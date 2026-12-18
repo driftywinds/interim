@@ -8,16 +8,47 @@ import (
 	"time"
 )
 
+const insertAPIKeySQL = `INSERT INTO api_keys
+	 (id, key_hash, key_prefix, name, created_at, disabled, approved, max_file_size, retention_seconds)
+	 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`
+
 func (s *Store) CreateAPIKey(ctx context.Context, key APIKey) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_keys
-		 (id, key_hash, key_prefix, name, created_at, disabled, approved, max_file_size, retention_seconds)
-		 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+	_, err := s.db.ExecContext(ctx, insertAPIKeySQL,
 		key.ID, key.KeyHash, key.Prefix, key.Name, toUnix(key.CreatedAt), boolInt(key.Approved),
 		key.MaxFileSize, key.RetentionSeconds,
 	)
 	if err != nil {
 		return fmt.Errorf("create api key: %w", err)
+	}
+	return nil
+}
+
+// CreateAPIKeyWithUnapprovedLimit atomically checks the global unapproved-row
+// cap before inserting a self-service hash. Admin-created (approved) hashes do
+// not consume the cap. A zero limit disables it.
+func (s *Store) CreateAPIKeyWithUnapprovedLimit(ctx context.Context, key APIKey, limit int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin create api key: %w", err)
+	}
+	defer tx.Rollback()
+	if !key.Approved && limit > 0 {
+		var count int64
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM api_keys WHERE approved = 0").Scan(&count); err != nil {
+			return fmt.Errorf("count unapproved api keys: %w", err)
+		}
+		if count >= limit {
+			return ErrUnapprovedKeyLimit
+		}
+	}
+	if _, err := tx.ExecContext(ctx, insertAPIKeySQL,
+		key.ID, key.KeyHash, key.Prefix, key.Name, toUnix(key.CreatedAt), boolInt(key.Approved),
+		key.MaxFileSize, key.RetentionSeconds,
+	); err != nil {
+		return fmt.Errorf("create api key: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit create api key: %w", err)
 	}
 	return nil
 }
@@ -93,17 +124,32 @@ func (s *Store) APIKeyUsage(ctx context.Context, id string) (APIKeyUsage, error)
 	return usage, nil
 }
 
-func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
+func (s *Store) CountAPIKeys(ctx context.Context) (int64, error) {
+	var count int64
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM api_keys").Scan(&count); err != nil {
+		return 0, fmt.Errorf("count api keys: %w", err)
+	}
+	return count, nil
+}
+
+func (s *Store) ListAPIKeysPage(ctx context.Context, limit, offset int) ([]APIKey, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT k.id, k.key_hash, k.key_prefix, k.name, k.created_at, k.last_used_at, k.disabled, k.approved,
 		        k.max_file_size, k.retention_seconds, COUNT(f.id), COALESCE(SUM(f.size), 0)
-		 FROM api_keys k
+		 FROM (
+		     SELECT id, key_hash, key_prefix, name, created_at, last_used_at, disabled, approved,
+		            max_file_size, retention_seconds
+		     FROM api_keys
+		     ORDER BY created_at DESC, id DESC
+		     LIMIT ? OFFSET ?
+		 ) k
 		 LEFT JOIN files f ON f.api_key_id = k.id
 		 GROUP BY k.id
-		 ORDER BY k.created_at DESC`,
+		 ORDER BY k.created_at DESC, k.id DESC`,
+		limit, offset,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("list api keys: %w", err)
+		return nil, fmt.Errorf("list api keys page: %w", err)
 	}
 	defer rows.Close()
 

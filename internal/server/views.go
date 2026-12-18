@@ -104,6 +104,11 @@ type AdminView struct {
 	Query              string
 	PrevURL            string
 	NextURL            string
+	KeyTotal           int64
+	KeyPage            int
+	KeyPages           int
+	KeyPrevURL         string
+	KeyNextURL         string
 	Deleted            int
 	Failed             int
 	Now                time.Time

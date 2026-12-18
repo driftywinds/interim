@@ -77,6 +77,9 @@ func TestLoad(t *testing.T) {
 	if cfg.MaxFiles != 100000 {
 		t.Errorf("max files = %d", cfg.MaxFiles)
 	}
+	if cfg.MaxUnapprovedKeys != 1000 {
+		t.Errorf("max unapproved keys = %d", cfg.MaxUnapprovedKeys)
+	}
 	if cfg.MaxPendingUploadsPerClient != 2 {
 		t.Errorf("max pending uploads = %d", cfg.MaxPendingUploadsPerClient)
 	}
@@ -462,6 +465,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"PUBLIC_UPLOADS_ENABLED":         "sometimes",
 		"RETENTION_EXTEND_ON_DOWNLOAD":   "sometimes",
 		"MAX_FILES":                      "many",
+		"MAX_UNAPPROVED_KEYS":            "many",
 		"MAX_PENDING_UPLOADS_PER_CLIENT": "many",
 		"MAX_RESERVED_BYTES_PER_CLIENT":  "nope",
 		"SETUP_TOKEN":                    "short",

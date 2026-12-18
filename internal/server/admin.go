@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	adminPageSize = 50
-	keyFlashTTL   = 2 * time.Minute
+	adminPageSize    = 50
+	adminKeyPageSize = 50
+	keyFlashTTL      = 2 * time.Minute
 )
 
 func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +64,26 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "Admin unavailable", "Could not read storage usage.")
 		return
 	}
-	keys, err := s.store.ListAPIKeys(r.Context())
+	keyTotal, err := s.store.CountAPIKeys(r.Context())
+	if err != nil {
+		s.logger.Error("count admin keys", "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Admin unavailable", "Could not list user hashes.")
+		return
+	}
+	keyPage := 1
+	if raw := r.URL.Query().Get("key_page"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed < 100000 {
+			keyPage = parsed
+		}
+	}
+	keyPages := int((keyTotal + adminKeyPageSize - 1) / adminKeyPageSize)
+	if keyPages < 1 {
+		keyPages = 1
+	}
+	if keyPage > keyPages {
+		keyPage = keyPages
+	}
+	keys, err := s.store.ListAPIKeysPage(r.Context(), adminKeyPageSize, (keyPage-1)*adminKeyPageSize)
 	if err != nil {
 		s.logger.Error("list admin keys", "error", err)
 		s.renderError(w, r, http.StatusInternalServerError, "Admin unavailable", "Could not list user hashes.")
@@ -97,6 +117,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		pageNumber = pages
 	}
 	prevURL, nextURL := s.adminPaginationURLs(query, pageNumber, pages)
+	keyPrevURL, keyNextURL := s.adminKeyPaginationURLs(query, keyPage, keyPages)
 	percent := 0.0
 	if s.cfg.MaxStorage > 0 {
 		percent = float64(usage.Used) / float64(s.cfg.MaxStorage) * 100
@@ -127,6 +148,11 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		Query:              query,
 		PrevURL:            prevURL,
 		NextURL:            nextURL,
+		KeyTotal:           keyTotal,
+		KeyPage:            keyPage,
+		KeyPages:           keyPages,
+		KeyPrevURL:         keyPrevURL,
+		KeyNextURL:         keyNextURL,
 		Now:                s.now(),
 		PublicUploads:      s.cfg.PublicUploadsEnabled,
 		DefaultMaxFileSize: fileLimitInput(s.cfg.MaxFileSize),
@@ -179,6 +205,30 @@ func (s *Server) adminPaginationURLs(query string, page, pages int) (string, str
 		}
 		if target > 1 {
 			values.Set("page", strconv.Itoa(target))
+		}
+		if encoded := values.Encode(); encoded != "" {
+			return "/admin?" + encoded
+		}
+		return "/admin"
+	}
+	var prev, next string
+	if page > 1 {
+		prev = makeURL(page - 1)
+	}
+	if page < pages {
+		next = makeURL(page + 1)
+	}
+	return prev, next
+}
+
+func (s *Server) adminKeyPaginationURLs(query string, page, pages int) (string, string) {
+	makeURL := func(target int) string {
+		values := url.Values{}
+		if query != "" {
+			values.Set("q", query)
+		}
+		if target > 1 {
+			values.Set("key_page", strconv.Itoa(target))
 		}
 		if encoded := values.Encode(); encoded != "" {
 			return "/admin?" + encoded

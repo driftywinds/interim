@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     retention_seconds INTEGER NOT NULL DEFAULT -1
 );
 
+CREATE INDEX IF NOT EXISTS api_keys_created_at ON api_keys(created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS files (
     id                TEXT PRIMARY KEY,
     object_key        TEXT NOT NULL UNIQUE,

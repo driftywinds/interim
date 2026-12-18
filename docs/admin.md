@@ -24,6 +24,13 @@ when each upload commits, so later hash or instance changes apply to new files
 only. Existing hashes with stored concrete limits, including older self-service
 hashes, remain pinned to those values until an admin clears their limit fields.
 
+The **User hashes** table is paginated at 50 hashes per page. Self-service hash
+creation is also bounded by `MAX_UNAPPROVED_KEYS` (default `1000`; `0` disables
+the cap). Admin-created hashes are approved and do not count toward it. At the
+cap, `POST /api/v1/keys` returns `503 key_capacity_reached`; approving an
+unapproved hash frees a slot. Unapproving an approved hash puts it back in the
+unapproved count, and admin actions are never blocked by the cap.
+
 Admin POSTs are CSRF-protected. Login has a per-IP request budget and a
 failure-only per-IP cooldown: after 5 consecutive wrong passwords, delays start
 at 30 seconds and double up to 15 minutes. A successful login clears that

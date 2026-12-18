@@ -74,6 +74,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: The global unapproved user-hash cap is full.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/keys/me:
     get:
       tags: [Auth]

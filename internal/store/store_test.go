@@ -149,8 +149,17 @@ func TestOpenAddsFileHashColumns(t *testing.T) {
 		if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 			t.Fatal(err)
 		}
-		if version != 12 {
-			t.Fatalf("schema version = %d, want 12", version)
+		if version != 13 {
+			t.Fatalf("schema version = %d, want 13", version)
+		}
+		var keyIndex int
+		if err := st.db.QueryRow(
+			"SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'api_keys_created_at'",
+		).Scan(&keyIndex); err != nil {
+			t.Fatal(err)
+		}
+		if keyIndex != 1 {
+			t.Fatal("api_keys_created_at index was not created")
 		}
 	}
 
