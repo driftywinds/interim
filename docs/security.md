@@ -66,7 +66,9 @@
   tokens are stored in `localStorage` on the interim origin. Any script running
   there can read them, so the strict CSP (`script-src 'self'`, no inline scripts)
   and template escaping are load-bearing. There is no HttpOnly alternative for
-  anonymous bearer credentials without an account/login system.
+  anonymous bearer credentials without an account/login system. File-page links
+  are rebuilt from stored IDs rather than stored URLs; resume endpoint URLs must
+  be same-origin HTTP(S) URLs without embedded credentials.
 - Forwarded client IPs are trusted only from `TRUSTED_PROXY_CIDRS`, and the
   X-Forwarded-For chain is read from right to left. `X-Real-IP` is never used as
   a fallback. IPv6 clients are collapsed to their /64 for rate-limit and quota

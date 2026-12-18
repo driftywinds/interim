@@ -198,7 +198,8 @@
             if (!Array.isArray(parsed)) return [];
             const now = Date.now();
             return parsed.filter((item) => {
-                if (!item || typeof item !== "object" || !item.id) return false;
+                if (!item || typeof item !== "object" || typeof item.id !== "string" || !item.id) return false;
+                delete item.pageURL;
                 const expiry = Date.parse(item.expiresAt || "");
                 return Number.isNaN(expiry) || expiry > now;
             });
@@ -217,10 +218,17 @@
 
     function sameOriginURL(value) {
         try {
-            return new URL(value, window.location.href).origin === window.location.origin;
+            const parsed = new URL(value, window.location.href);
+            return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+                parsed.origin === window.location.origin &&
+                parsed.username === "" && parsed.password === "";
         } catch (err) {
             return false;
         }
+    }
+
+    function filePagePath(id) {
+        return "/f/" + encodeURIComponent(String(id || ""));
     }
 
     function validSessionURLs(item) {
@@ -552,7 +560,7 @@
 
                 const nameCell = document.createElement("td");
                 const link = document.createElement("a");
-                link.href = item.pageURL || ("/f/" + encodeURIComponent(item.id));
+                link.href = filePagePath(item.id);
                 link.textContent = item.name || item.id;
                 nameCell.appendChild(link);
 
@@ -1168,7 +1176,6 @@
                 size: file.size,
                 createdAt: file.created_at,
                 expiresAt: file.expires_at,
-                pageURL: file.page_url,
                 deleteToken: intent.delete_token
             });
             localUploads = localUploads.slice(0, MAX_LOCAL);
@@ -1179,7 +1186,7 @@
                 task.el.cancel.hidden = true;
                 if (task.el.retry) task.el.retry.hidden = true;
                 const open = document.createElement("a");
-                open.href = file.page_url;
+                open.href = filePagePath(file.id);
                 open.textContent = "Open file";
                 task.el.li.appendChild(open);
             }

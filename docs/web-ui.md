@@ -16,12 +16,15 @@ Interrupted multipart sessions are stored in `localStorage` under
 `interim.multipart.v1` along with the upload token. Select the same file again
 to resume from the recorded parts; the interrupted-upload list also offers
 Discard, which aborts the server-side multipart upload. Session API URLs are
-accepted only when they are same-origin with the UI; malformed or cross-origin
-session records are discarded. The upload token is a bearer credential, so treat
-browser storage like the delete token.
+accepted only when they are same-origin HTTP(S) URLs without embedded
+credentials; malformed, cross-origin or credential-bearing session records are
+discarded. The upload token is a bearer credential, so treat browser storage
+like the delete token.
 
 Completed uploads are stored in `localStorage` under `interim.uploads.v1`,
 including the per-file delete token. Only that browser can see the list.
+File links and Open/Copy targets in that list are rebuilt from the file ID as
+`/f/<encoded-id>`; stored `pageURL` values are ignored and removed on read.
 Clearing site data loses the local delete ability, but the file still expires
 after the configured `RETENTION` period (or, when
 `RETENTION_EXTEND_ON_DOWNLOAD=true`, after `RETENTION` from the last download)
