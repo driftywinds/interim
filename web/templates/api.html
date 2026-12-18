@@ -41,6 +41,7 @@
     <pre><code>Authorization: Bearer interim_...</code></pre>
     <p><code>X-API-Key: interim_...</code> is also accepted. Creating an upload intent is the only upload step that uses this credential; completion and abort use the separate <code>upload_token</code>, which is valid until the intent expires.</p>
     <p><code>GET /keys/me</code> reports an <code>approved</code> flag. With public uploads disabled, only approved hashes may create upload intents.</p>
+    <p>Pending upload status, part URLs/report and completion also check the owning hash's current state. If it was revoked, unapproved while uploads are restricted, or removed, those calls return <code>403 upload_not_allowed</code>, close and refund the intent; later calls return <code>410 upload_closed</code>. Abort still uses only the upload token and returns 204 for revoked or terminal uploads.</p>
     <p><strong>Lost user hashes cannot be recovered.</strong> Only a SHA-256 hash is stored on the server.</p>
 
     <h2 id="direct-upload">Direct upload contract</h2>

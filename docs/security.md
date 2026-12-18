@@ -28,6 +28,10 @@
 - With public uploads disabled, upload intents require a valid, non-revoked,
   admin-approved hash. Existing hashes are not grandfathered in; approval is an
   explicit admin action.
+- Pending upload status, part URLs/report and completion re-check the owning
+  hash: disabled, unapproved while restricted, or a missing row fails/closes
+  the intent and refunds via its normal hold. Abort remains authenticated by
+  the upload token alone; committed files stay available after revocation.
 - Anonymous and self-service (unapproved) hashes share the per-IP reservation
   bucket. Only admin-approved hashes get an independent quota, so minting new
   hashes cannot multiply the pending/byte caps.

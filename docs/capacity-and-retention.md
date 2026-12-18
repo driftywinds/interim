@@ -162,8 +162,13 @@ multipart upload ID, so the part URL cannot write to it afterward. This keeps
 object is committed, the janitor removes leftovers.
 
 When `PUBLIC_UPLOADS_ENABLED=false`, creating the intent also requires an
-admin-approved user hash. Completion and abort still use only the upload token,
-so a slow upload is not stranded by a later approval change.
+admin-approved user hash. Pending upload status, part URLs/report and completion
+re-check the owning hash's current state. Revoking the hash, unapproving it
+while restricted, or deleting its row claims the intent, aborts/deletes staging,
+closes it `failed`, refunds through the normal reservation hold and returns
+`403 upload_not_allowed`; later calls see `410 upload_closed`. Abort still uses
+only the upload token and works for revoked or terminal uploads. Committed files
+remain available after later revocation.
 
 ### Multipart uploads
 
