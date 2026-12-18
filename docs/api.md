@@ -106,7 +106,9 @@ is active), so clients can predict sliding-retention expiry. `GET
 current instance defaults when the hash inherits limits, while explicit admin
 overrides stay pinned. File objects include
 `never_expires: true` when the uploader's hash has unlimited retention. File
-objects also report `views` (file page opens) and `downloads` (download starts).
+objects report `views` (successful browser navigations to the live page) and
+`link_requests` (download links issued by the page or API, not completed byte
+transfers). `downloads` remains as a deprecated alias of `link_requests`.
 
 Rate limits use per-client-IP token buckets with continuous refill. A bucket
 starts full at its limit, so a client may burst up to that limit; denied

@@ -29,6 +29,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	if allowed, retry := s.limiter.allow("file-read:"+s.clientIP(r), 120, time.Minute); !allowed {
 		w.Header().Set("Retry-After", retryString(retry))
 		s.renderError(w, r, http.StatusTooManyRequests, "Slow down", "Too many file requests were sent from this address. Try again shortly.")
@@ -52,6 +53,7 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := s.basePage(r, file.OriginalName, "")
+	page.NoIndex = true
 	retention := s.fileRetention(file)
 	page.RetentionLabel = retentionLabel(retention)
 	if retention <= 0 {
@@ -60,10 +62,12 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		page.Description = fmt.Sprintf("Download %s from interim. Available for %s.", file.OriginalName, page.RetentionLabel)
 	}
-	if err := s.store.IncrementFileViews(r.Context(), file.ID); err != nil {
-		s.logger.Warn("increment file views", "file_id", s.logID(file.ID), "error", err)
-	} else {
-		file.Views++
+	if isBrowserPageNavigation(r) {
+		if err := s.store.IncrementFileViews(r.Context(), file.ID); err != nil {
+			s.logger.Warn("increment file views", "file_id", s.logID(file.ID), "error", err)
+		} else {
+			file.Views++
+		}
 	}
 	hashes := fileHashes{MD5: file.MD5, SHA256: file.SHA256}
 	hashesUnavailable := false
@@ -95,7 +99,7 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 		NeverExpires:      neverExpiresAt(file.ExpiresAt),
 		FileRetentionRule: s.retentionRule(retention),
 		Views:             file.Views,
-		Downloads:         file.Downloads,
+		LinkRequests:      file.Downloads,
 		PageURL:           s.pageURL(file.ID),
 		IsExpired:         expired,
 	}
@@ -107,6 +111,7 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePageDownload(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	ip := s.clientIP(r)
 	if allowed, retry := s.limiter.allow("download:"+ip, 120, 10*time.Minute); !allowed {
 		w.Header().Set("Retry-After", retryString(retry))
@@ -217,5 +222,9 @@ func (s *Server) cachedStorageHealth(ctx context.Context) error {
 func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	_, _ = w.Write([]byte("User-agent: *\nDisallow: /admin\nDisallow: /api/v1/keys\nAllow: /api\n"))
+	_, _ = w.Write([]byte("User-agent: *\nDisallow: /admin\nDisallow: /api/v1/keys\nDisallow: /f/\nAllow: /api\n"))
+}
+
+func isBrowserPageNavigation(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }

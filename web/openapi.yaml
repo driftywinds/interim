@@ -561,7 +561,7 @@ components:
   schemas:
     File:
       type: object
-      required: [id, name, size, content_type, created_at, expires_at, expires_in_seconds, never_expires, views, downloads, page_url, api_url, owner]
+      required: [id, name, size, content_type, created_at, expires_at, expires_in_seconds, never_expires, views, downloads, link_requests, page_url, api_url, owner]
       properties:
         id:
           type: string
@@ -588,11 +588,16 @@ components:
         views:
           type: integer
           format: int64
-          description: Times the file page has been opened.
+          description: Successful browser navigations to the file page. Crawlers, prefetchers and other non-navigation GETs are not counted.
         downloads:
           type: integer
           format: int64
-          description: Times a download has been started for this file.
+          deprecated: true
+          description: Deprecated alias of link_requests. Counts issued download links, not completed byte transfers.
+        link_requests:
+          type: integer
+          format: int64
+          description: Download-link requests issued for this file (page button or API), not completed byte transfers.
         page_url:
           type: string
           format: uri

@@ -78,6 +78,10 @@
 - Public `/api/v1/status` and the home page expose upload acceptance and static
   limits only. File counts, used/reserved/available bytes, the storage cap and
   used percentage are admin-only.
+- File pages are `noindex, nofollow` via meta and `X-Robots-Tag`, and
+  `robots.txt` disallows `/f/`. The view counter advances only for browser
+  navigation requests (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`);
+  link-request counters record issued download links, not completed transfers.
 - Self-service user-hash creation is capped globally by `MAX_UNAPPROVED_KEYS`
   (default `1000`) in addition to per-IP limits; admin-created approved hashes
   do not consume the cap. The admin user-hash listing is paginated.

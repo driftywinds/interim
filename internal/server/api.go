@@ -53,6 +53,7 @@ type fileDTO struct {
 	NeverExpires bool      `json:"never_expires"`
 	Views        int64     `json:"views"`
 	Downloads    int64     `json:"downloads"`
+	LinkRequests int64     `json:"link_requests"`
 	PageURL      string    `json:"page_url"`
 	APIURL       string    `json:"api_url"`
 	Owner        string    `json:"owner"`
@@ -404,6 +405,7 @@ func (s *Server) fileDTO(file store.File) fileDTO {
 		NeverExpires: neverExpires,
 		Views:        file.Views,
 		Downloads:    file.Downloads,
+		LinkRequests: file.Downloads,
 		PageURL:      s.pageURL(file.ID),
 		APIURL:       s.apiFileURL(file.ID),
 		Owner:        owner,
