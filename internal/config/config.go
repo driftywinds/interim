@@ -26,6 +26,9 @@ const (
 	// DefaultRetention is the default file lifetime. Operators can override it
 	// with RETENTION in the environment.
 	DefaultRetention = 7 * 24 * time.Hour
+	// DefaultRetentionMaxLifetime bounds sliding retention when enabled and
+	// no explicit ceiling is configured.
+	DefaultRetentionMaxLifetime = 30 * 24 * time.Hour
 
 	// MaxSinglePutSize is the S3 single-PUT object limit.
 	MaxSinglePutSize int64 = 5 << 30
@@ -57,6 +60,7 @@ type Config struct {
 
 	Retention                  time.Duration
 	ExtendRetentionOnDownload  bool
+	RetentionMaxLifetime       time.Duration
 	MaxStorage                 int64
 	MaxFileSize                int64
 	DownloadTTL                time.Duration
@@ -213,6 +217,25 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	retentionMaxRaw := strings.TrimSpace(os.Getenv("RETENTION_MAX_LIFETIME"))
+	retentionMaxLifetime := time.Duration(0)
+	if retentionMaxRaw != "" {
+		parsed, err := parseRetentionMaxLifetime(retentionMaxRaw, retention)
+		if err != nil {
+			return Config{}, fmt.Errorf("RETENTION_MAX_LIFETIME: %w", err)
+		}
+		retentionMaxLifetime = parsed
+	}
+	if extendRetentionOnDownload {
+		if retentionMaxRaw == "" {
+			retentionMaxLifetime = DefaultRetentionMaxLifetime
+			if retention > retentionMaxLifetime {
+				retentionMaxLifetime = retention
+			}
+		}
+	} else {
+		retentionMaxLifetime = 0
+	}
 
 	downloadTTL, err := parseDuration("DOWNLOAD_URL_TTL", "5m")
 	if err != nil {
@@ -337,6 +360,7 @@ func Load() (Config, error) {
 		DonationURL:                donationURL,
 		Retention:                  retention,
 		ExtendRetentionOnDownload:  extendRetentionOnDownload,
+		RetentionMaxLifetime:       retentionMaxLifetime,
 		MaxStorage:                 maxStorage,
 		MaxFileSize:                maxFileSize,
 		DownloadTTL:                downloadTTL,
@@ -856,6 +880,28 @@ func parseRetention(value string) (time.Duration, error) {
 		return 0, fmt.Errorf("duration must be positive")
 	}
 	return duration, nil
+}
+
+// parseRetentionMaxLifetime parses the optional sliding-retention ceiling.
+// Zero (or unlimited/none) explicitly disables it; otherwise it must cover at
+// least RETENTION so enabling sliding retention has a coherent starting point.
+func parseRetentionMaxLifetime(value string, retention time.Duration) (time.Duration, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "", "0", "unlimited", "none":
+		return 0, nil
+	}
+	ceiling, err := parseRetention(value)
+	if err != nil {
+		return 0, err
+	}
+	if ceiling > 10*365*24*time.Hour {
+		return 0, errors.New("must be at most 3650d")
+	}
+	if ceiling < retention {
+		return 0, errors.New("must be 0 or at least RETENTION")
+	}
+	return ceiling, nil
 }
 
 func envOr(name, fallback string) string {

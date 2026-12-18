@@ -814,7 +814,7 @@ components:
           type: boolean
     Status:
       type: object
-      required: [accepting_uploads, public_uploads, retention_seconds, retention_human, retention_extend_on_download, max_file_size_bytes, download_url_ttl_seconds, server_time]
+      required: [accepting_uploads, public_uploads, retention_seconds, retention_human, retention_extend_on_download, retention_max_lifetime_seconds, max_file_size_bytes, download_url_ttl_seconds, server_time]
       properties:
         accepting_uploads:
           type: boolean
@@ -829,6 +829,10 @@ components:
         retention_extend_on_download:
           type: boolean
           description: True when each download-link request resets the file expiry to retention_seconds from that moment.
+        retention_max_lifetime_seconds:
+          type: integer
+          format: int64
+          description: 'Creation-relative ceiling for sliding retention in seconds; 0 when no ceiling is active.'
         max_file_size_bytes:
           type: integer
           format: int64

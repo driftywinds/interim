@@ -60,11 +60,11 @@ Both are edited in `/admin` under **User hashes**:
   never expire. Positive values are captured into `files.retention_seconds` when
   the upload commits, so later edits do not rewrite existing files.
 
-Anonymous uploads use the instance defaults. Self-service hashes created through
-the public API are created with the current instance defaults and do not change
-when the instance settings change. Hashes that predate this feature have no
-stored override and inherit the current instance values. The per-hash file-size
-limit is checked both when the upload intent is created and when it completes.
+Anonymous uploads use the current instance defaults. Self-service hashes and
+admin-created hashes with blank limit fields inherit those defaults and follow
+later instance changes; explicit admin values stay pinned. Legacy concrete rows
+remain pinned until an admin clears their fields. The per-hash file-size limit
+is checked when the upload intent is created and when it completes.
 
 An unlimited-retention file is stored with a far-future expiry sentinel. It
 still counts toward `MAX_STORAGE` and `MAX_FILES`, and the admin can delete it
@@ -96,17 +96,30 @@ the uploader hash's per-file retention snapshot when one exists. There is no
 separate download record; the new expiry is the last-download timestamp.
 Existing files keep their current expiry until their next download.
 
+Sliding retention is capped at `created_at + RETENTION_MAX_LIFETIME`. When
+sliding is enabled and the variable is unset, the ceiling defaults to 30 days,
+or `RETENTION` when that is larger. A positive value must be at least
+`RETENTION`; set `0` to disable the ceiling. At the ceiling, a download link is
+still issued for the file's remaining lifetime, but `expires_at` does not move
+further. Existing expiry is never shortened: a file already past the ceiling
+keeps its current deadline and cannot be extended. Explicit `retention=0`
+(unlimited) files remain never-expiring and are not capped by this setting.
+
 Downloads go directly from the browser to storage, so interim never sees the
 bytes arrive. The extension is triggered when interim issues the signed link,
 which means a link prefetch or an abandoned download extends the file just like
 a completed one. Two consequences are worth planning for:
 
-- A client can keep its own file alive indefinitely by downloading it before
-  each deadline. That is the intended Buzzheavier-style behavior; `MAX_STORAGE`
-  and `MAX_FILES` still cap the instance as a whole.
+- A client can keep its own file alive by downloading it before each deadline,
+  but only up to the creation-relative ceiling. `MAX_STORAGE` and `MAX_FILES`
+  still cap the instance as a whole.
 - The file page countdown reflects the expiry at render time. A download
   triggered from that page extends the stored deadline, but the already-rendered
   countdown does not change until the page is refreshed.
+
+Presigned GETs and Worker download tokens are clamped to the file expiry when
+issued. A capped file still yields a link, but only for its remaining lifetime;
+already-issued links keep their short TTL and are not revoked by the ceiling.
 
 The janitor still deletes the object once the refreshed deadline passes. It
 claims the expired row before deleting the object, and the same claim blocks a

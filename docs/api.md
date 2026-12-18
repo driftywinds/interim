@@ -94,8 +94,9 @@ reload.
 enabled, retention settings, max file size, download TTL and server time. It
 does not expose file counts, used/reserved/available bytes, the storage cap or
 percentage; admins see those on `/admin`. It also reports
-`retention_extend_on_download`, so clients can tell whether each download-link
-request slides the file expiry. `GET
+`retention_extend_on_download` and
+`retention_max_lifetime_seconds` (the creation-relative ceiling, or 0 when none
+is active), so clients can predict sliding-retention expiry. `GET
 /api/v1/keys/me` returns the caller's effective `max_file_size_bytes` and
 `retention_seconds`; `0` means unlimited for that hash. These fields reflect the
 current instance defaults when the hash inherits limits, while explicit admin
