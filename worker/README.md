@@ -88,9 +88,39 @@ include a path.
 `DOWNLOAD_WORKER_ENABLED=false`, interim keeps its existing presigned S3
 download behavior.
 
-Add a Cloudflare rate-limiting rule for `/d/*`. The Worker is stateless, so a
-valid token can be replayed until it expires, and every `HEAD` or range request
-counts against the account's Worker quota.
+## Rate limiting and abuse controls
+
+The Worker is stateless, so a valid token can be replayed until it expires, and
+every `GET`, `HEAD`, or range request counts against the account's Worker
+quota. The supported baseline is an operator-managed Cloudflare **zone WAF
+rate-limiting rule** on path `/d/*` for every custom download hostname in a zone
+you own. Use the **Block** action (default HTTP 429), not a challenge.
+
+Choose the window and threshold supported by your zone plan:
+
+- **Workers Free zone plan:** one rule, 10-second period and mitigation
+  duration. Use 10 requests per 10 seconds per IP, Block for 10 seconds. This
+  approximates 60 requests/minute but cannot express a minute window.
+- **Pro and above:** use 60 requests per minute per IP, Block for one minute (or
+  a threshold based on your traffic).
+
+These rules are approximate, counted per Cloudflare data center with a short
+update delay, and shared-IP clients can affect each other. Invalid tokens also
+count, and each `HEAD` or range request consumes the same budget as a full GET.
+Rules are per zone/account, so separate zones or accounts need their own rule.
+`workers.dev` hostnames cannot use your zone's WAF rules; use a dedicated
+custom domain in a zone you control for this protection. The rule is included
+in the applicable Cloudflare zone plan and is deployed by the operator; interim
+does not create it.
+
+`interim` does not implement strict one-time tokens, per-IP token binding, or a
+Workers Rate Limiting binding. One-time consumption needs strongly consistent
+Durable Objects plus a binding/migration and metered requests, and would break
+`HEAD`, retries, and range/resume links. IP binding would break link sharing and
+mobile network changes. The WAF rule is approximate rather than a global or
+per-token hard cap. Keep `DOWNLOAD_URL_TTL` short (default 5 minutes); links are
+clamped to the file's expiry. The Worker's attachment, `nosniff`, no-store and
+sandbox-CSP headers are defense-in-depth, not a rate limit.
 
 ## Multiple worker URLs / accounts
 

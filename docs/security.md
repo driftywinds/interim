@@ -19,6 +19,11 @@
   in `localStorage`, so it has the same sensitivity as the delete token.
 - Download links are short-lived signed S3 GETs or worker-proxied token URLs;
   objects are private.
+- Worker download abuse is limited by an operator-configured Cloudflare zone
+  WAF rule on `/d/*` (Block/429, per IP; Free-plan 10s window, Pro+ minute
+  window), not a built-in Worker limiter. Tokens are replayable until expiry
+  and the Worker is stateless; no one-time tokens or IP binding are added
+  because they break resumable/range downloads or link portability.
 - Download responses force `Content-Type: application/octet-stream` and
   `Content-Disposition: attachment` regardless of the stored content type.
   Presigned S3 GETs carry those response overrides; the Worker sets the same
