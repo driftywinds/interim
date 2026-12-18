@@ -90,6 +90,8 @@ paths:
                 $ref: "#/components/schemas/KeyInfo"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/uploads:
     post:
       tags: [Uploads]
@@ -414,6 +416,8 @@ paths:
                     $ref: "#/components/schemas/Pagination"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/files/{id}:
     get:
       tags: [Files]

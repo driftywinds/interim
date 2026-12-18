@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,22 @@ import (
 
 	"github.com/driftywinds/interim/internal/store"
 )
+
+const (
+	apiKeyRateLimit      = 120
+	apiKeyIPRateLimit    = 300
+	apiKeyRateWindow     = time.Minute
+	apiKeyTouchInterval  = 5 * time.Minute
+	adminSessionTouchGap = 30 * time.Second
+)
+
+type apiRateLimitError struct {
+	retry time.Duration
+}
+
+func (e *apiRateLimitError) Error() string {
+	return "too many authenticated API requests"
+}
 
 type apiErrorEnvelope struct {
 	Error apiErrorDetail `json:"error"`
@@ -163,7 +180,14 @@ func (s *Server) optionalAPIKey(r *http.Request) (*store.APIKey, error) {
 	if len(raw) > 256 {
 		return nil, errUnauthorized
 	}
-	key, err := s.store.APIKeyByHash(r.Context(), tokenHash(raw))
+	hash := tokenHash(raw)
+	if allowed, retry := s.limiter.allow("api-key-ip:"+s.clientIP(r), apiKeyIPRateLimit, apiKeyRateWindow); !allowed {
+		return nil, &apiRateLimitError{retry: retry}
+	}
+	if allowed, retry := s.limiter.allow("api-key:"+base64.RawURLEncoding.EncodeToString(hash[:]), apiKeyRateLimit, apiKeyRateWindow); !allowed {
+		return nil, &apiRateLimitError{retry: retry}
+	}
+	key, err := s.store.APIKeyByHash(r.Context(), hash)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, errUnauthorized
@@ -173,15 +197,30 @@ func (s *Server) optionalAPIKey(r *http.Request) (*store.APIKey, error) {
 	if key.Disabled {
 		return nil, errUnauthorized
 	}
-	if err := s.store.TouchAPIKey(r.Context(), key.ID, s.now()); err != nil {
-		s.logger.Warn("update api key last used", "error", err)
+	if allowed, _ := s.activityLimiter.allow("api-key-touch:"+key.ID, 1, apiKeyTouchInterval); allowed {
+		if err := s.store.TouchAPIKey(r.Context(), key.ID, s.now()); err != nil {
+			s.logger.Warn("update api key last used", "error", err)
+		}
 	}
 	return &key, nil
+}
+
+func (s *Server) writeAPIKeyRateLimit(w http.ResponseWriter, r *http.Request, err error) bool {
+	var limited *apiRateLimitError
+	if !errors.As(err, &limited) {
+		return false
+	}
+	w.Header().Set("Retry-After", retryString(limited.retry))
+	s.writeAPIError(w, r, http.StatusTooManyRequests, "rate_limited", "Too many authenticated API requests. Try again shortly.")
+	return true
 }
 
 func (s *Server) requireAPIKey(w http.ResponseWriter, r *http.Request) (*store.APIKey, bool) {
 	key, err := s.optionalAPIKey(r)
 	if err != nil {
+		if s.writeAPIKeyRateLimit(w, r, err) {
+			return nil, false
+		}
 		s.writeAPIError(w, r, http.StatusUnauthorized, "unauthorized", "A valid user hash is required.")
 		return nil, false
 	}
@@ -502,6 +541,9 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 
 	key, authErr := s.optionalAPIKey(r)
 	if authErr != nil {
+		if s.writeAPIKeyRateLimit(w, r, authErr) {
+			return
+		}
 		s.writeAPIError(w, r, http.StatusUnauthorized, "unauthorized", "A valid user hash is required.")
 		return
 	}

@@ -45,8 +45,11 @@ func (s *Server) adminSession(r *http.Request) (store.Session, bool) {
 		}
 		return store.Session{}, false
 	}
-	if err := s.store.TouchSession(r.Context(), session.TokenHash, now); err != nil {
-		s.logger.Warn("touch admin session", "error", err)
+	sessionKey := "admin-session-touch:" + base64.RawURLEncoding.EncodeToString(session.TokenHash)
+	if allowed, _ := s.activityLimiter.allow(sessionKey, 1, adminSessionTouchGap); allowed {
+		if err := s.store.TouchSession(r.Context(), session.TokenHash, now); err != nil {
+			s.logger.Warn("touch admin session", "error", err)
+		}
 	}
 	session.LastSeenAt = now
 	return session, true

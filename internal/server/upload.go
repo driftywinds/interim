@@ -111,6 +111,9 @@ type uploadPartURLsDTO struct {
 func (s *Server) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	key, err := s.optionalAPIKey(r)
 	if err != nil {
+		if s.writeAPIKeyRateLimit(w, r, err) {
+			return
+		}
 		s.writeAPIError(w, r, http.StatusUnauthorized, "unauthorized", "The supplied user hash is invalid or revoked.")
 		return
 	}
