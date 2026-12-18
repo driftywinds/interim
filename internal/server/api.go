@@ -83,26 +83,15 @@ type keyInfoDTO struct {
 	RetentionSeconds int64      `json:"retention_seconds"`
 }
 
-type storageDTO struct {
-	Files          int64   `json:"files"`
-	UsedBytes      int64   `json:"used_bytes"`
-	ReservedBytes  int64   `json:"reserved_bytes"`
-	LimitBytes     int64   `json:"limit_bytes"`
-	AvailableBytes int64   `json:"available_bytes"`
-	UsedPercent    float64 `json:"used_percent"`
-	Unlimited      bool    `json:"unlimited"`
-}
-
 type statusDTO struct {
-	AcceptingUploads          bool       `json:"accepting_uploads"`
-	PublicUploads             bool       `json:"public_uploads"`
-	Storage                   storageDTO `json:"storage"`
-	RetentionSeconds          int64      `json:"retention_seconds"`
-	RetentionHuman            string     `json:"retention_human"`
-	RetentionExtendOnDownload bool       `json:"retention_extend_on_download"`
-	MaxFileSize               int64      `json:"max_file_size_bytes"`
-	DownloadURLTTL            int64      `json:"download_url_ttl_seconds"`
-	ServerTime                time.Time  `json:"server_time"`
+	AcceptingUploads          bool      `json:"accepting_uploads"`
+	PublicUploads             bool      `json:"public_uploads"`
+	RetentionSeconds          int64     `json:"retention_seconds"`
+	RetentionHuman            string    `json:"retention_human"`
+	RetentionExtendOnDownload bool      `json:"retention_extend_on_download"`
+	MaxFileSize               int64     `json:"max_file_size_bytes"`
+	DownloadURLTTL            int64     `json:"download_url_ttl_seconds"`
+	ServerTime                time.Time `json:"server_time"`
 }
 
 type downloadDTO struct {
@@ -371,17 +360,8 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, statusDTO{
-		AcceptingUploads: status.Accepting,
-		PublicUploads:    status.PublicUploads,
-		Storage: storageDTO{
-			Files:          status.Files,
-			UsedBytes:      status.Used,
-			ReservedBytes:  status.Reserved,
-			LimitBytes:     status.Limit,
-			AvailableBytes: status.Available,
-			UsedPercent:    status.UsedPercent,
-			Unlimited:      status.Unlimited,
-		},
+		AcceptingUploads:          status.Accepting,
+		PublicUploads:             status.PublicUploads,
 		RetentionSeconds:          int64(s.cfg.Retention.Seconds()),
 		RetentionHuman:            retentionLabel(s.cfg.Retention),
 		RetentionExtendOnDownload: s.cfg.ExtendRetentionOnDownload,

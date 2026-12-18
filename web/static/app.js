@@ -453,31 +453,12 @@
             }
         }
 
-        function setAccepting(next, status) {
+        function setAccepting(next) {
             const wasAccepting = accepting;
             accepting = Boolean(next);
             app.setAttribute("data-accepting", accepting ? "true" : "false");
             updateUploadAvailability();
             if (fullWarning) fullWarning.hidden = accepting;
-            if (status) {
-                const storage = status.storage || {};
-                const progress = $("#storage-progress");
-                if (progress) progress.value = Number(storage.used_percent) || 0;
-                const used = $("#storage-used");
-                if (used) used.textContent = formatBytes(storage.used_bytes);
-                const limit = $("#storage-limit");
-                if (limit) limit.textContent = formatBytes(storage.limit_bytes);
-                const percent = $("#storage-percent");
-                if (percent) percent.textContent = (Number(storage.used_percent) || 0).toFixed(1);
-                const available = $("#storage-available");
-                if (available) available.textContent = formatBytes(storage.available_bytes);
-                const reserved = $("#storage-reserved");
-                if (reserved) {
-                    reserved.textContent = Number(storage.reserved_bytes) > 0
-                        ? " · " + formatBytes(storage.reserved_bytes) + " in progress"
-                        : "";
-                }
-            }
             if (!accepting) {
                 showError("Storage maxed out — please try again later.");
             }
@@ -490,7 +471,7 @@
                 const response = await fetch(statusURL, {headers: {"Accept": "application/json"}, cache: "no-store"});
                 if (!response.ok) return;
                 const status = await response.json();
-                setAccepting(status.accepting_uploads, status);
+                setAccepting(status.accepting_uploads);
             } catch (err) {
                 // Network hiccups should not disable the UI by themselves.
             }

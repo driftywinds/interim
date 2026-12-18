@@ -88,10 +88,14 @@ reload.
 | `GET` | `/api/v1/files/{id}` | no | Public metadata. |
 | `POST` | `/api/v1/files/{id}/download` | no | Short-lived download URL. |
 | `DELETE` | `/api/v1/files/{id}` | bearer or token | Delete. |
-| `GET` | `/api/v1/status` | no | Capacity and retention status. |
+| `GET` | `/api/v1/status` | no | Upload availability and retention settings. |
 
-`GET /api/v1/status` also reports `retention_extend_on_download`, so clients can
-tell whether each download-link request slides the file expiry. `GET
+`GET /api/v1/status` reports `accepting_uploads`, whether public uploads are
+enabled, retention settings, max file size, download TTL and server time. It
+does not expose file counts, used/reserved/available bytes, the storage cap or
+percentage; admins see those on `/admin`. It also reports
+`retention_extend_on_download`, so clients can tell whether each download-link
+request slides the file expiry. `GET
 /api/v1/keys/me` returns the caller's effective `max_file_size_bytes` and
 `retention_seconds`; `0` means unlimited for that hash. These fields reflect the
 current instance defaults when the hash inherits limits, while explicit admin

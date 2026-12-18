@@ -814,39 +814,13 @@ components:
           type: boolean
     Status:
       type: object
-      required: [accepting_uploads, public_uploads, storage, retention_seconds, retention_human, retention_extend_on_download, max_file_size_bytes, download_url_ttl_seconds, server_time]
+      required: [accepting_uploads, public_uploads, retention_seconds, retention_human, retention_extend_on_download, max_file_size_bytes, download_url_ttl_seconds, server_time]
       properties:
         accepting_uploads:
           type: boolean
         public_uploads:
           type: boolean
           description: False when uploads require an admin-approved user hash.
-        storage:
-          type: object
-          required: [files, used_bytes, reserved_bytes, limit_bytes, available_bytes, used_percent, unlimited]
-          properties:
-            files:
-              type: integer
-            used_bytes:
-              type: integer
-              format: int64
-            reserved_bytes:
-              type: integer
-              format: int64
-            limit_bytes:
-              type: integer
-              format: int64
-              description: Configured global cap in bytes, or 0 when unlimited.
-            available_bytes:
-              type: integer
-              format: int64
-              description: Remaining capacity in bytes, or 0 when unlimited.
-            used_percent:
-              type: number
-              format: double
-            unlimited:
-              type: boolean
-              description: True when the global storage cap is disabled with MAX_STORAGE=0.
         retention_seconds:
           type: integer
           format: int64

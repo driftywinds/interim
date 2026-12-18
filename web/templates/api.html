@@ -271,7 +271,7 @@ X-Delete-Token: token_from_intent</code></pre>
     <details open>
         <summary><strong>Storage status</strong> <code>GET /status</code></summary>
         <div class="endpoint">
-            <p>Public. Reports whether the instance is accepting uploads, whether public uploads are enabled, used/reserved bytes, the configured cap (or unlimited), retention, and per-file limit.</p>
+            <p>Public. Reports whether the instance is accepting uploads, whether public uploads are enabled, retention, and per-file limit. Storage usage, reservations, caps and file counts are admin-only and are not in this response.</p>
             <pre><code>GET {{.APIBase}}/status</code></pre>
         </div>
     </details>
