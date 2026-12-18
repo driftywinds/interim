@@ -189,7 +189,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		page.Flash = "Could not update the user hash."
 	}
 	if view.Deleted > 0 || view.Failed > 0 {
-		page.Flash = fmt.Sprintf("Deleted %d file(s). %d failed.", view.Deleted, view.Failed)
+		page.Flash = fmt.Sprintf("Queued %d file(s) for deletion. %d could not be queued.", view.Deleted, view.Failed)
 	}
 	view.PageData = page
 
@@ -263,33 +263,27 @@ func (s *Server) handleAdminDeleteFiles(w http.ResponseWriter, r *http.Request) 
 	if len(ids) > 200 {
 		ids = ids[:200]
 	}
-
-	deleted := 0
-	failed := 0
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
-		file, err := s.store.FileByID(r.Context(), id)
-		if err != nil {
-			if !errors.Is(err, store.ErrNotFound) {
-				s.logger.Warn("admin delete lookup", "file_id", s.logID(id), "error", err)
-			}
-			failed++
+		if id == "" {
 			continue
 		}
-		if err := s.objects.Delete(r.Context(), file.ObjectKey); err != nil {
-			s.logger.Error("admin delete object", "file_id", s.logID(file.ID), "error", err)
-			failed++
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		removed, err := s.store.DeleteFileRow(r.Context(), file.ID)
-		if err != nil || !removed {
-			s.logger.Error("admin delete row", "file_id", s.logID(file.ID), "error", err)
-			failed++
-			continue
-		}
-		deleted++
+		seen[id] = struct{}{}
+		unique = append(unique, id)
 	}
-	s.logger.Info("admin deleted files", "admin", session.Username, "deleted", deleted, "failed", failed)
-	s.redirectAdmin(w, r, fmt.Sprintf("deleted=%d&failed=%d", deleted, failed))
+	queued, err := s.store.ClaimFilesForDeletion(r.Context(), unique, s.now())
+	if err != nil {
+		s.logger.Error("admin queue file deletions", "admin", session.Username, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Something broke", "Could not queue the selected files for deletion.")
+		return
+	}
+	failed := len(unique) - int(queued)
+	s.logger.Info("admin queued file deletions", "admin", session.Username, "queued", queued, "failed", failed)
+	s.redirectAdmin(w, r, fmt.Sprintf("deleted=%d&failed=%d", queued, failed))
 }
 
 func (s *Server) handleAdminCreateKey(w http.ResponseWriter, r *http.Request) {

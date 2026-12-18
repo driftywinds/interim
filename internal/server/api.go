@@ -427,6 +427,10 @@ func (s *Server) handleFileMetadata(w http.ResponseWriter, r *http.Request) {
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not read file metadata.")
 		return
 	}
+	if file.DeletingAt != nil {
+		s.writeAPIError(w, r, http.StatusNotFound, "not_found", "File not found.")
+		return
+	}
 	if !file.ExpiresAt.After(s.now()) {
 		s.writeAPIError(w, r, http.StatusGone, "expired", "This file has expired and is being deleted.")
 		return
@@ -489,6 +493,10 @@ func (s *Server) handleAPIDownload(w http.ResponseWriter, r *http.Request) {
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not read file metadata.")
 		return
 	}
+	if file.DeletingAt != nil {
+		s.writeAPIError(w, r, http.StatusNotFound, "not_found", "File not found.")
+		return
+	}
 	if !file.ExpiresAt.After(s.now()) {
 		s.writeAPIError(w, r, http.StatusGone, "expired", "This file has expired and is being deleted.")
 		return
@@ -524,6 +532,10 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not read file metadata.")
+		return
+	}
+	if file.DeletingAt != nil {
+		s.writeAPIError(w, r, http.StatusNotFound, "not_found", "File not found.")
 		return
 	}
 	if !file.ExpiresAt.After(s.now()) {
@@ -566,18 +578,33 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.objects.Delete(r.Context(), file.ObjectKey); err != nil {
-		s.logger.Error("delete object", "file_id", s.logID(file.ID), "error", err)
-		s.writeAPIError(w, r, http.StatusBadGateway, "storage_error", "Could not delete the stored object.")
-		return
-	}
-	deleted, err := s.store.DeleteFileRow(r.Context(), file.ID)
+	claimed, err := s.store.ClaimFileDeletion(r.Context(), file.ID, s.now())
 	if err != nil {
-		s.logger.Error("delete file row", "file_id", s.logID(file.ID), "error", err)
+		s.logger.Error("claim file deletion", "file_id", s.logID(file.ID), "error", err)
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not delete file metadata.")
 		return
 	}
-	if !deleted {
+	if !claimed {
+		s.writeAPIError(w, r, http.StatusNotFound, "not_found", "File not found.")
+		return
+	}
+	// The row stays claimed if this call fails so downloads cannot observe a
+	// missing object; the janitor retries after the claim grace period.
+	deleteCtx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	err = s.objects.Delete(deleteCtx, file.ObjectKey)
+	cancel()
+	if err != nil {
+		s.logger.Error("delete claimed file object", "file_id", s.logID(file.ID), "error", err)
+		s.writeAPIError(w, r, http.StatusBadGateway, "storage_error", "Could not delete the stored object. The janitor will retry.")
+		return
+	}
+	removed, err := s.store.FinishFileDeletion(r.Context(), file.ID)
+	if err != nil {
+		s.logger.Error("finish file deletion", "file_id", s.logID(file.ID), "error", err)
+		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not delete file metadata.")
+		return
+	}
+	if !removed {
 		s.writeAPIError(w, r, http.StatusNotFound, "not_found", "File not found.")
 		return
 	}
