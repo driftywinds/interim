@@ -170,6 +170,14 @@ single-PUT, so existing behavior is unchanged unless this is enabled.
 - With `MULTIPART_SIGN_PART_LENGTH=true`, the exact Content-Length is signed into
   each part URL. At completion, `ListParts` verifies provider-side sizes and
   ETags before assembly.
+- With `MULTIPART_SIGN_PART_LENGTH=false`, URLs do not bound part bytes. Every
+  fast janitor pass audits up to 100 pending multipart intents with
+  `ListParts`; a provider-reported part with an invalid number, zero size, or
+  size above its expected part size aborts the upload, marks the intent
+  `failed`, and releases its reservation. Completion still checks exact
+  sizes/ETags and returns `413 part_size_mismatch`. The audit is asynchronous:
+  it cannot stop a provider from accepting an oversized part first, so use it
+  only with a provider-enforced per-part cap.
 - `MULTIPART_CONCURRENCY` controls browser part parallelism (default 3).
 - After all parts are reported, `CompleteMultipartUpload` assembles the staging
   object. For multipart, that staging key becomes the live object; there is no

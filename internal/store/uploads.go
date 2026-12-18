@@ -114,6 +114,40 @@ func (s *Store) ExpiredPendingUploadIntents(ctx context.Context, now time.Time, 
 	return intents, nil
 }
 
+// PendingMultipartUploadIntents returns unclaimed, unexpired multipart intents
+// for the periodic provider-part audit. Callers must claim an intent before
+// listing provider parts so completion/abort cannot race the audit.
+func (s *Store) PendingMultipartUploadIntents(ctx context.Context, now time.Time, limit int) ([]UploadIntent, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+uploadIntentColumns+` FROM upload_intents
+		 WHERE state = 'pending' AND claim = '' AND multipart_upload_id != ''
+		   AND part_count > 0 AND expires_at > ?
+		 ORDER BY expires_at ASC
+		 LIMIT ?`,
+		toUnix(now), limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list pending multipart upload intents: %w", err)
+	}
+	defer rows.Close()
+
+	var intents []UploadIntent
+	for rows.Next() {
+		intent, err := scanUploadIntent(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan pending multipart upload intent: %w", err)
+		}
+		intents = append(intents, intent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate pending multipart upload intents: %w", err)
+	}
+	return intents, nil
+}
+
 func (s *Store) SetUploadMultipartID(ctx context.Context, id, multipartID string) error {
 	result, err := s.db.ExecContext(ctx,
 		"UPDATE upload_intents SET multipart_upload_id = ? WHERE id = ? AND state = 'pending' AND claim = ''",

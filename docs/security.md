@@ -42,7 +42,11 @@
   be recorded with its exact expected size. Part URLs sign Content-Length by
   default, and completion verifies provider-side sizes/ETags with `ListParts`
   before assembly. The final `HeadObject` size check runs before commit; abort
-  and expiry call `AbortMultipartUpload`.
+  and expiry call `AbortMultipartUpload`. When part-length signing is disabled,
+  the fast janitor lists provider parts for up to 100 pending uploads per pass
+  and aborts/refunds intents with parts outside their declared bounds; this is
+  asynchronous detection, not a substitute for provider-side caps or signed
+  lengths.
 - Multipart staging becomes the live object after `CompleteMultipartUpload`.
   There is no second `CopyObject` for large files, avoiding the 5 GB copy limit.
   Single PUTs still need temporary space for both the staging object and the
