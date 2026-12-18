@@ -45,6 +45,10 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "Something broke", "Could not read the file details.")
 		return
 	}
+	if file.DeletingAt != nil {
+		s.renderError(w, r, http.StatusNotFound, "Not found", "That file does not exist, or its lifetime is already over.")
+		return
+	}
 
 	expired := !file.ExpiresAt.After(s.now())
 	if expired {
@@ -126,6 +130,10 @@ func (s *Server) handlePageDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.renderError(w, r, http.StatusInternalServerError, "Something broke", "Could not read the file details.")
+		return
+	}
+	if file.DeletingAt != nil {
+		s.renderError(w, r, http.StatusNotFound, "Not found", "That file does not exist.")
 		return
 	}
 	if !file.ExpiresAt.After(s.now()) {

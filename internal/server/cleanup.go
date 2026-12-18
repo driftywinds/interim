@@ -18,6 +18,7 @@ const (
 	janitorBatchesPerPass       = 10
 	orphanSweepDeleteLimit      = 100
 	unsignedMultipartAuditLimit = 100
+	fileDeletionClaimGrace      = 2 * time.Minute
 )
 
 func (s *Server) cleanupExpiredUploadIntents(ctx context.Context) (int, error) {
@@ -357,11 +358,12 @@ func (s *Server) ownedMultipartUploadKey(key string) bool {
 	return ok && isOwnedRandomToken(rest, 16)
 }
 
-func (s *Server) cleanupExpiredFiles(ctx context.Context) (int, error) {
+func (s *Server) cleanupFileDeletions(ctx context.Context) (int, error) {
 	deleted := 0
 	var firstErr error
 	for batch := 0; batch < janitorBatchesPerPass; batch++ {
-		files, err := s.store.ExpiredFiles(ctx, s.now(), janitorBatchSize)
+		now := s.now()
+		files, err := s.store.FilesPendingDeletion(ctx, now, now.Add(-fileDeletionClaimGrace), janitorBatchSize)
 		if err != nil {
 			return deleted, err
 		}
@@ -370,30 +372,30 @@ func (s *Server) cleanupExpiredFiles(ctx context.Context) (int, error) {
 		}
 		progress := 0
 		for _, file := range files {
-			// Claim the expired row before touching the object. ClaimExpiredFile
-			// only succeeds while deleting_at is NULL and the row is still expired;
-			// a concurrent download extension makes the claim lose, so the object
-			// is left alone.
-			claimed, err := s.store.ClaimExpiredFile(ctx, file.ID, s.now())
-			if err != nil {
-				s.logger.Error("claim expired file", "file_id", s.logID(file.ID), "error", err)
-				if firstErr == nil {
-					firstErr = err
+			if file.DeletingAt == nil {
+				// Claim the expired row before touching the object. The
+				// unclaimed-expiry condition makes a concurrent download
+				// extension win; then the object is left alone.
+				claimed, err := s.store.ClaimExpiredFile(ctx, file.ID, now)
+				if err != nil {
+					s.logger.Error("claim expired file", "file_id", s.logID(file.ID), "error", err)
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
 				}
-				continue
-			}
-			if !claimed {
-				progress++
-				continue
+				if !claimed {
+					progress++
+					continue
+				}
 			}
 			deleteCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			err = s.objects.Delete(deleteCtx, file.ObjectKey)
+			err := s.objects.Delete(deleteCtx, file.ObjectKey)
 			cancel()
 			if err != nil {
-				s.logger.Error("delete expired object", "file_id", s.logID(file.ID), "key", file.ObjectKey, "error", err)
-				if releaseErr := s.store.ReleaseFileDeletion(ctx, file.ID); releaseErr != nil {
-					s.logger.Error("release expired file claim", "file_id", s.logID(file.ID), "error", releaseErr)
-				}
+				// Keep deleting_at set: public reads stay blocked and the next
+				// pass retries the idempotent S3 delete.
+				s.logger.Error("delete claimed file object", "file_id", s.logID(file.ID), "key", file.ObjectKey, "error", err)
 				if firstErr == nil {
 					firstErr = err
 				}
@@ -401,10 +403,7 @@ func (s *Server) cleanupExpiredFiles(ctx context.Context) (int, error) {
 			}
 			removed, err := s.store.FinishFileDeletion(ctx, file.ID)
 			if err != nil {
-				s.logger.Error("finish expired file deletion", "file_id", s.logID(file.ID), "error", err)
-				if releaseErr := s.store.ReleaseFileDeletion(ctx, file.ID); releaseErr != nil {
-					s.logger.Error("release expired file claim", "file_id", s.logID(file.ID), "error", releaseErr)
-				}
+				s.logger.Error("finish file deletion", "file_id", s.logID(file.ID), "error", err)
 				if firstErr == nil {
 					firstErr = err
 				}
@@ -496,10 +495,10 @@ func (s *Server) MaintenanceOnce(ctx context.Context) {
 	} else if count > 0 {
 		s.logger.Info("janitor released staging holds", "count", count)
 	}
-	if deleted, err := s.cleanupExpiredFiles(ctx); err != nil {
-		s.logger.Warn("expired file cleanup incomplete", "error", err)
+	if deleted, err := s.cleanupFileDeletions(ctx); err != nil {
+		s.logger.Warn("file deletion cleanup incomplete", "error", err)
 	} else if deleted > 0 {
-		s.logger.Info("janitor deleted expired files", "count", deleted)
+		s.logger.Info("janitor deleted files", "count", deleted)
 	}
 	if removed, err := s.cleanupTerminalUploadIntents(ctx); err != nil {
 		s.logger.Warn("terminal upload intent cleanup failed", "error", err)

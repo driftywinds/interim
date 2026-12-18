@@ -5,7 +5,9 @@ requires the one-time `SETUP_TOKEN` (or `DATA_DIR/setup_token`). The admin can:
 
 - see storage usage, the hard cap, active reservations, and every file;
 - search by filename or ID and paginate;
-- open files, delete one file, or select and bulk-delete (S3 object first);
+- open files, delete one file, or select up to 200 for bulk deletion; deletion
+  claims the row before storage cleanup, and bulk delete queues claims for the
+  janitor without making storage calls in the request;
 - generate an approved user hash for someone and show it once;
 - inspect user-hash prefixes, approval, usage, and last-used time;
 - set a per-hash file-size limit and retention override;

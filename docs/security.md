@@ -51,6 +51,10 @@
   There is no second `CopyObject` for large files, avoiding the 5 GB copy limit.
   Single PUTs still need temporary space for both the staging object and the
   live copy, so size `MAX_STORAGE` with that 2× requirement in mind.
+- User deletion and admin bulk deletion set `files.deleting_at` before any
+  storage call. Public page, metadata, download-link and listing paths treat a
+  claimed file as absent; a failed object delete keeps the claim for idempotent
+  janitor retry, including after restart.
 - First-run setup requires a one-time `SETUP_TOKEN` (or `DATA_DIR/setup_token`),
   with rate limiting, so a fresh instance cannot be claimed by a scanner.
 - Admin cookies are HttpOnly, SameSite=Lax, Secure when configured, and backed

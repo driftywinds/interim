@@ -196,12 +196,9 @@ func (s *Store) ResetForStartup(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, "UPDATE upload_intents SET claim = '', claim_at = 0 WHERE claim != ''"); err != nil {
 		return fmt.Errorf("clear interrupted upload claims: %w", err)
 	}
-	// A deletion claim only protects the brief object-delete window. After a
-	// restart no deletion is in flight, so clear stale claims and let the
-	// janitor retry. S3 deletes are idempotent.
-	if _, err := s.db.ExecContext(ctx, "UPDATE files SET deleting_at = NULL"); err != nil {
-		return fmt.Errorf("clear interrupted file deletions: %w", err)
-	}
+	// File deletion claims persist across restarts: an object may already be
+	// gone, so the janitor must finish those rows instead of exposing them as
+	// live files. S3 deletes are idempotent.
 	if _, err := s.CleanOrphanReservations(ctx); err != nil {
 		return err
 	}

@@ -87,6 +87,10 @@ twice: once as the committed file and once as the held reservation. Uploads near
 abort/completion invalidates the multipart upload ID and its part URLs. The
 staging hold is not a substitute for a bucket lifecycle rule.
 
+This overlap is intentional. Dropping the held bytes while the signed staging
+URL is still replayable would let a later PUT create storage outside
+`MAX_STORAGE`; the reservation covers that worst case until the URL expires.
+
 ### Sliding retention from the last download
 
 Set `RETENTION_EXTEND_ON_DOWNLOAD=true` to make retention relative to the last
@@ -198,6 +202,17 @@ Abandoned or failed uploads are cleaned by a janitor:
 
 - fast pass every minute: expired pending intents, expired files, expired and
   idle sessions, expired reservations, terminal intent rows older than 24 hours;
+- the fast pass also resumes deletion claims older than two minutes. User
+  `DELETE` claims the row before touching storage, attempts the object delete
+  with a 25-second request-derived timeout, then removes the row only if the
+  claim is held. Admin bulk delete marks up to 200 selected rows in one DB
+  statement and returns immediately; the janitor removes those objects after
+  the claim grace. Missing or already-claimed ids simply are not queued;
+- public metadata, file pages and download-link issuance return `404` for a
+  claimed row, API/admin file lists hide it, and retention extension refuses
+  while `deleting_at` is set. Object-delete or row-finalization failures retain
+  the claim (including across restart) so the idempotent janitor retry cannot
+  expose a live row with a missing object;
 - deep orphan sweeps are opt-in, because a shared or misconfigured prefix must
   never be treated as owned. `SWEEP_ORPHANS=true` enables the every-30-minute
   runtime pass, and `SWEEP_ON_STARTUP=true` adds a startup pass (it also enables

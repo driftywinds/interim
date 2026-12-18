@@ -227,6 +227,53 @@ func (s *Store) ClaimExpiredFile(ctx context.Context, id string, now time.Time) 
 	return affected == 1, nil
 }
 
+// ClaimFileDeletion marks a live file as being deleted before any object call.
+// All public read/download paths treat a marked row as gone.
+func (s *Store) ClaimFileDeletion(ctx context.Context, id string, now time.Time) (bool, error) {
+	result, err := s.db.ExecContext(ctx,
+		"UPDATE files SET deleting_at = ? WHERE id = ? AND deleting_at IS NULL",
+		toUnix(now), id,
+	)
+	if err != nil {
+		return false, fmt.Errorf("claim file deletion: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("claim file deletion rows: %w", err)
+	}
+	return affected == 1, nil
+}
+
+// ClaimFilesForDeletion atomically marks up to 200 selected files so admin bulk
+// delete needs no storage calls in the request path. The janitor finishes the
+// objects after the claim grace period; ids already claimed are not counted.
+func (s *Store) ClaimFilesForDeletion(ctx context.Context, ids []string, now time.Time) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if len(ids) > 200 {
+		ids = ids[:200]
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, toUnix(now))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	result, err := s.db.ExecContext(ctx,
+		"UPDATE files SET deleting_at = ? WHERE deleting_at IS NULL AND id IN ("+placeholders+")",
+		args...,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("claim files for deletion: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("claim files for deletion rows: %w", err)
+	}
+	return affected, nil
+}
+
 // FinishFileDeletion removes a claimed row after its object is gone.
 func (s *Store) FinishFileDeletion(ctx context.Context, id string) (bool, error) {
 	result, err := s.db.ExecContext(ctx,
@@ -242,8 +289,8 @@ func (s *Store) FinishFileDeletion(ctx context.Context, id string) (bool, error)
 	return affected == 1, nil
 }
 
-// ReleaseFileDeletion clears a claim after a failed object delete so the
-// janitor retries on its next pass.
+// ReleaseFileDeletion clears a claim for explicit recovery/tests. Production
+// deletion paths retain failed claims so the janitor retries safely.
 func (s *Store) ReleaseFileDeletion(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx,
 		"UPDATE files SET deleting_at = NULL WHERE id = ?", id,
@@ -292,6 +339,41 @@ func (s *Store) ExpiredFiles(ctx context.Context, now time.Time, limit int) ([]F
 	return files, nil
 }
 
+// FilesPendingDeletion returns unclaimed expired files plus rows whose manual
+// or expired deletion claim is old enough for the janitor to resume. Keeping
+// claims across failures/restarts makes object deletion retryable without
+// exposing a row that may already have lost its object.
+func (s *Store) FilesPendingDeletion(ctx context.Context, now, claimedBefore time.Time, limit int) ([]File, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+fileColumns+` FROM files f
+		 WHERE (f.deleting_at IS NOT NULL AND f.deleting_at <= ?)
+		    OR (f.expires_at <= ? AND f.deleting_at IS NULL)
+		 ORDER BY CASE WHEN f.deleting_at IS NOT NULL THEN 0 ELSE 1 END, f.expires_at ASC
+		 LIMIT ?`,
+		toUnix(claimedBefore), toUnix(now), limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query files pending deletion: %w", err)
+	}
+	defer rows.Close()
+
+	var files []File
+	for rows.Next() {
+		file, err := scanFile(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan file pending deletion: %w", err)
+		}
+		files = append(files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate files pending deletion: %w", err)
+	}
+	return files, nil
+}
+
 func (s *Store) StorageUsage(ctx context.Context, now time.Time) (Usage, error) {
 	// The janitor clears expired reservations every minute and adjusts the
 	// trigger-maintained total. Reading the counter keeps status/health cheap.
@@ -312,7 +394,7 @@ func (s *Store) ListFilesAdmin(ctx context.Context, filter FileFilter) ([]AdminF
 		filter.Offset = 0
 	}
 	search := strings.TrimSpace(filter.Search)
-	where := `WHERE (? = '' OR instr(lower(f.original_name), lower(?)) > 0 OR instr(lower(f.id), lower(?)) > 0)`
+	where := `WHERE f.deleting_at IS NULL AND (? = '' OR instr(lower(f.original_name), lower(?)) > 0 OR instr(lower(f.id), lower(?)) > 0)`
 
 	var total int64
 	if err := s.db.QueryRowContext(ctx,
@@ -378,14 +460,14 @@ func (s *Store) FilesByAPIKey(ctx context.Context, keyID string, now time.Time, 
 	}
 	var total int64
 	if err := s.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM files WHERE api_key_id = ? AND expires_at > ?",
+		"SELECT COUNT(*) FROM files WHERE api_key_id = ? AND expires_at > ? AND deleting_at IS NULL",
 		keyID, toUnix(now),
 	).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count api files: %w", err)
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT "+fileColumns+" FROM files f WHERE f.api_key_id = ? AND f.expires_at > ? ORDER BY f.created_at DESC LIMIT ? OFFSET ?",
+		"SELECT "+fileColumns+" FROM files f WHERE f.api_key_id = ? AND f.expires_at > ? AND f.deleting_at IS NULL ORDER BY f.created_at DESC LIMIT ? OFFSET ?",
 		keyID, toUnix(now), limit, offset,
 	)
 	if err != nil {

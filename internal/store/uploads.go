@@ -268,7 +268,9 @@ func (s *Store) StaleUploadClaims(ctx context.Context, before time.Time, limit i
 
 // CommitUploadIntent atomically converts a claimed intent into a committed
 // file. A reservation is consumed for multipart uploads; for single PUTs it is
-// retained until the already-issued PUT URL has expired.
+// retained until the already-issued PUT URL has expired. This overlap with the
+// committed file's used bytes is intentional: releasing it early would let a
+// replayed signed PUT create staging bytes outside MAX_STORAGE.
 func (s *Store) CommitUploadIntent(ctx context.Context, intentID string, file File, now, holdUntil time.Time) error {
 	if file.ID != intentID {
 		return errors.New("file ID must match upload intent ID")

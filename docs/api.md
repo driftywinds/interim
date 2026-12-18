@@ -50,6 +50,12 @@ files. Raw user hashes, upload tokens, and delete tokens are stored only as
 SHA-256 hashes. The single-PUT URL signs the intent's declared `Content-Length`,
 and completion requires the stored object to have exactly that size.
 
+`DELETE /api/v1/files/{id}` first marks the row as deleting, then removes the
+object and row. While claimed, file metadata, page and download-link endpoints
+return `404`; a `204` response means both object and row are gone. If storage
+deletion fails, the endpoint returns `502 storage_error`, the row stays hidden
+and claimed, and the janitor retries it.
+
 ### Multipart mode
 
 If `MULTIPART_UPLOAD_ENABLED=true` and the file exceeds
