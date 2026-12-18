@@ -93,7 +93,9 @@ reload.
 `GET /api/v1/status` also reports `retention_extend_on_download`, so clients can
 tell whether each download-link request slides the file expiry. `GET
 /api/v1/keys/me` returns the caller's effective `max_file_size_bytes` and
-`retention_seconds`; `0` means unlimited for that hash. File objects include
+`retention_seconds`; `0` means unlimited for that hash. These fields reflect the
+current instance defaults when the hash inherits limits, while explicit admin
+overrides stay pinned. File objects include
 `never_expires: true` when the uploader's hash has unlimited retention. File
 objects also report `views` (file page opens) and `downloads` (download starts).
 

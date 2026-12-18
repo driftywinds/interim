@@ -255,13 +255,13 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	name := cleanLabel(request.Name)
-	maxFileSize, retention := s.keyLimits(nil)
-	key, rawHash, err := s.newUserHash(r.Context(), name, false, maxFileSize, int64(retention/time.Second))
+	key, rawHash, err := s.newUserHash(r.Context(), name, false, -1, -1)
 	if err != nil {
 		s.logger.Error("create api key", "error", err)
 		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not create a user hash.")
 		return
 	}
+	maxFileSize, retention := s.keyLimits(&key)
 	s.writeJSON(w, http.StatusCreated, keyDTO{
 		ID:               key.ID,
 		UserHash:         rawHash,
@@ -269,8 +269,8 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		Name:             key.Name,
 		Approved:         key.Approved,
 		CreatedAt:        key.CreatedAt,
-		MaxFileSizeBytes: key.MaxFileSize,
-		RetentionSeconds: key.RetentionSeconds,
+		MaxFileSizeBytes: maxFileSize,
+		RetentionSeconds: int64(retention / time.Second),
 		Warning:          "Save this user hash now. It is shown once and cannot be recovered.",
 	})
 }

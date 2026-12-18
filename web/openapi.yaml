@@ -748,11 +748,11 @@ components:
         max_file_size_bytes:
           type: integer
           format: int64
-          description: Per-hash file-size limit. 0 means unlimited; provider limits and MAX_STORAGE still apply.
+          description: Effective per-hash file-size limit, including current instance defaults when inherited. 0 means unlimited; provider limits and MAX_STORAGE still apply.
         retention_seconds:
           type: integer
           format: int64
-          description: Per-hash retention. 0 means the hash's files never expire.
+          description: Effective per-hash retention, including current instance defaults when inherited. 0 means the hash's files never expire.
         warning:
           type: string
     KeyInfo:
@@ -782,11 +782,11 @@ components:
         max_file_size_bytes:
           type: integer
           format: int64
-          description: Per-hash file-size limit. 0 means unlimited; provider limits and MAX_STORAGE still apply.
+          description: Effective per-hash file-size limit, including current instance defaults when inherited. 0 means unlimited; provider limits and MAX_STORAGE still apply.
         retention_seconds:
           type: integer
           format: int64
-          description: Per-hash retention. 0 means the hash's files never expire.
+          description: Effective per-hash retention, including current instance defaults when inherited. 0 means the hash's files never expire.
     DownloadLink:
       type: object
       required: [url, filename, expires_at]
