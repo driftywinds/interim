@@ -128,12 +128,12 @@
         <label for="key-name">New user hash</label>
         <input type="text" id="key-name" name="name" maxlength="64" placeholder="Label (optional)">
         <label for="key-max-size">Max file size</label>
-        <input type="text" id="key-max-size" name="max_file_size" value="{{.DefaultMaxFileSize}}" maxlength="32" placeholder="0 = unlimited">
+        <input type="text" id="key-max-size" name="max_file_size" value="" maxlength="32" placeholder="inherit ({{.DefaultMaxFileSize}})">
         <label for="key-retention">Retention</label>
-        <input type="text" id="key-retention" name="retention" value="{{.DefaultRetention}}" maxlength="32" placeholder="0 = unlimited">
+        <input type="text" id="key-retention" name="retention" value="" maxlength="32" placeholder="inherit ({{.DefaultRetention}})">
         <button type="submit">Generate user hash</button>
     </form>
-    <p class="muted">Max file size accepts sizes like <code>500MB</code> or <code>2GB</code>. Retention accepts <code>7d</code>, <code>12h</code>, or <code>0</code> for unlimited. Both default to the instance values; <code>0</code> removes the per-hash limit.</p>
+    <p class="muted">Leave a field blank to inherit the current instance value; later instance changes then apply. Max file size accepts sizes like <code>500MB</code> or <code>2GB</code>. Retention accepts <code>7d</code>, <code>12h</code>, or <code>0</code> for unlimited. A typed value pins an explicit per-hash override; <code>0</code> removes the per-hash limit.</p>
 
     {{if .NewKey}}
     <div class="key-reveal" role="status">
@@ -157,8 +157,8 @@
                                 <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
                                 <input type="hidden" name="id" value="{{.ID}}">
                                 <input type="hidden" name="action" value="limits">
-                                <label>Max file size <input type="text" name="max_file_size" value="{{.MaxFileSizeInput}}" maxlength="32" size="8"></label>
-                                <label>Retention <input type="text" name="retention" value="{{.RetentionInput}}" maxlength="32" size="8"></label>
+                                <label>Max file size <input type="text" name="max_file_size" value="{{.MaxFileSizeInput}}" maxlength="32" size="8" placeholder="inherit ({{$.DefaultMaxFileSize}})"></label>
+                                <label>Retention <input type="text" name="retention" value="{{.RetentionInput}}" maxlength="32" size="8" placeholder="inherit ({{$.DefaultRetention}})"></label>
                                 <button type="submit">Save limits</button>
                                 <span class="muted">0 = unlimited</span>
                             </form>

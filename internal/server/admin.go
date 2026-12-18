@@ -72,12 +72,20 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	keyViews := make([]AdminKeyView, 0, len(keys))
 	for _, key := range keys {
 		maxFileSize, retention := s.keyLimits(&key)
+		fileLabel := fileLimitLabel(maxFileSize)
+		if key.MaxFileSize < 0 {
+			fileLabel = "inherited (" + fileLabel + ")"
+		}
+		retentionLabel := retentionLimitLabel(retention)
+		if key.RetentionSeconds < 0 {
+			retentionLabel = "inherited (" + retentionLabel + ")"
+		}
 		keyViews = append(keyViews, AdminKeyView{
 			APIKey:              key,
-			FileLimitLabel:      fileLimitLabel(maxFileSize),
-			MaxFileSizeInput:    fileLimitInput(maxFileSize),
-			RetentionLimitLabel: retentionLimitLabel(retention),
-			RetentionInput:      retentionLimitInput(retention),
+			FileLimitLabel:      fileLabel,
+			MaxFileSizeInput:    fileLimitOverrideInput(key.MaxFileSize),
+			RetentionLimitLabel: retentionLabel,
+			RetentionInput:      retentionSecondsOverrideInput(key.RetentionSeconds),
 		})
 	}
 
@@ -245,7 +253,7 @@ func (s *Server) handleAdminCreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := cleanLabel(r.PostFormValue("name"))
-	maxFileSize, retentionSeconds, err := s.parseAdminKeyLimits(r, s.cfg.MaxFileSize, int64(s.cfg.Retention/time.Second))
+	maxFileSize, retentionSeconds, err := s.parseAdminKeyLimits(r, -1, -1)
 	if err != nil {
 		s.redirectAdmin(w, r, "keys=invalid_limits")
 		return
@@ -382,6 +390,13 @@ func fileLimitInput(limit int64) string {
 	return units.FormatBytes(limit)
 }
 
+func fileLimitOverrideInput(limit int64) string {
+	if limit < 0 {
+		return ""
+	}
+	return fileLimitInput(limit)
+}
+
 func retentionLimitLabel(retention time.Duration) string {
 	if retention <= 0 {
 		return "unlimited"
@@ -403,6 +418,13 @@ func retentionLimitInput(retention time.Duration) string {
 		return fmt.Sprintf("%dm", int(retention/time.Minute))
 	}
 	return retention.String()
+}
+
+func retentionSecondsOverrideInput(seconds int64) string {
+	if seconds < 0 {
+		return ""
+	}
+	return retentionLimitInput(time.Duration(seconds) * time.Second)
 }
 
 type adminKeyFlash struct {

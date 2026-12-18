@@ -12,12 +12,17 @@ requires the one-time `SETUP_TOKEN` (or `DATA_DIR/setup_token`). The admin can:
 - approve/unapprove uploads and revoke/restore authentication without exposing
   the raw hash.
 
-Per-hash limits default to the instance `MAX_FILE_SIZE` and `RETENTION`. Set
-either to `0` for unlimited: a hash with `max_file_size=0` may exceed the
-instance file-size default (up to the provider limit), and a hash with
-`retention=0` gets files that never expire. The retention value is captured when
-each upload commits, so later edits apply to new files only. Hashes that predate
-this feature inherit the instance defaults until edited.
+Per-hash limits inherit the current instance `MAX_FILE_SIZE` and `RETENTION` by
+default. New self-service hashes and admin-created hashes with blank limit
+fields store that inheritance marker, so later instance changes apply to their
+new uploads. Typing a limit in the admin form pins an explicit per-hash override
+that does not follow instance changes; clear the field to return to
+inheritance. Set either to `0` for unlimited: a hash with `max_file_size=0` may
+exceed the instance file-size default (up to the provider limit), and a hash
+with `retention=0` gets files that never expire. The retention value is captured
+when each upload commits, so later hash or instance changes apply to new files
+only. Existing hashes with stored concrete limits, including older self-service
+hashes, remain pinned to those values until an admin clears their limit fields.
 
 Admin POSTs are CSRF-protected. Login has a per-IP request budget and a
 failure-only per-IP cooldown: after 5 consecutive wrong passwords, delays start
