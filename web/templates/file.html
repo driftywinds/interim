@@ -26,7 +26,7 @@
         <p class="file-stats">{{plural .Views "view" "views"}} · {{plural .LinkRequests "link request" "link requests"}}</p>
 
         {{if .HashesUnavailable}}
-        <p class="hash-unavailable">File hashes are temporarily unavailable. Refresh the page to try again.</p>
+        <p class="hash-unavailable">File hashes are not available for this file. You can still download it.</p>
         {{else if and .MD5 .SHA256}}
         <section class="file-hashes" aria-labelledby="file-hashes-title">
             <h2 id="file-hashes-title">File hashes</h2>
