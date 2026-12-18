@@ -37,6 +37,11 @@ The download page never receives or displays the delete token. Its download
 button links to a server endpoint that creates a fresh download link and
 redirects to it. Direct object URLs do not exist in the HTML.
 
+The file page and public metadata endpoint share a 120 requests/minute per-IP
+limit. A visitor who hits it receives a 429 page asking them to try again
+shortly. Download-link requests use a separate shared 120 requests/10 minutes
+per-IP budget.
+
 Each live file page shows the file's MD5 and SHA-256 checksums. They are
 computed from the stored object on the first live page view that needs them and
 cached in SQLite. Files that predate checksums are filled in the same way. If

@@ -368,6 +368,9 @@ func (s *Server) uploadRateLimit(w http.ResponseWriter, r *http.Request, key str
 }
 
 func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.uploadRateLimit(w, r, "uploadcontrol:"+s.clientIP(r), 600, time.Minute) {
+		return
+	}
 	intent, ok := s.authenticateUploadIntent(w, r)
 	if !ok {
 		return
@@ -615,6 +618,9 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.uploadRateLimit(w, r, "uploadcontrol:"+s.clientIP(r), 600, time.Minute) {
+		return
+	}
 	intent, ok := s.authenticateUploadIntent(w, r)
 	if !ok {
 		return
@@ -669,6 +675,9 @@ func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadPartURLs(w http.ResponseWriter, r *http.Request) {
+	if !s.uploadRateLimit(w, r, "uploadparturl-ip:"+s.clientIP(r), 3000, time.Minute) {
+		return
+	}
 	intent, ok := s.authenticateUploadIntent(w, r)
 	if !ok {
 		return
@@ -683,9 +692,6 @@ func (s *Server) handleUploadPartURLs(w http.ResponseWriter, r *http.Request) {
 	}
 	partURLBudget := intent.PartCount*2 + 200
 	if !s.uploadRateLimit(w, r, "uploadparturl:"+intent.ID+":"+s.clientIP(r), partURLBudget, 10*time.Minute) {
-		return
-	}
-	if !s.uploadRateLimit(w, r, "uploadparturl-ip:"+s.clientIP(r), 3000, time.Minute) {
 		return
 	}
 	if !intent.ExpiresAt.After(s.now().UTC()) {
@@ -741,6 +747,9 @@ func (s *Server) handleUploadPartURLs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadPartReport(w http.ResponseWriter, r *http.Request) {
+	if !s.uploadRateLimit(w, r, "uploadpartreport-ip:"+s.clientIP(r), 3000, time.Minute) {
+		return
+	}
 	intent, ok := s.authenticateUploadIntent(w, r)
 	if !ok {
 		return
@@ -755,9 +764,6 @@ func (s *Server) handleUploadPartReport(w http.ResponseWriter, r *http.Request) 
 	}
 	reportBudget := intent.PartCount*3 + 100
 	if !s.uploadRateLimit(w, r, "uploadpartreport:"+intent.ID+":"+s.clientIP(r), reportBudget, 10*time.Minute) {
-		return
-	}
-	if !s.uploadRateLimit(w, r, "uploadpartreport-ip:"+s.clientIP(r), 3000, time.Minute) {
 		return
 	}
 	if !intent.ExpiresAt.After(s.now().UTC()) {
@@ -868,6 +874,9 @@ func (s *Server) reservationOwner(key *store.APIKey, ip string) string {
 }
 
 func (s *Server) handleAbortUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.uploadRateLimit(w, r, "uploadcontrol:"+s.clientIP(r), 600, time.Minute) {
+		return
+	}
 	intent, ok := s.authenticateUploadIntent(w, r)
 	if !ok {
 		return

@@ -330,7 +330,8 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rateKey := "login:" + s.clientIP(r)
+	ip := s.clientIP(r)
+	rateKey := "login:" + ip
 	if allowed, retry := s.authLimiter.allow(rateKey, loginRateLimit, loginRateWindow); !allowed {
 		w.Header().Set("Retry-After", retryString(retry))
 		w.Header().Set("Cache-Control", "no-store")
@@ -351,11 +352,8 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	password := r.PostFormValue("password")
-	// A second, fixed counter (not a map entry) slows a distributed
-	// brute-force attempt across rotated IPv4/IPv6 addresses. A flood of
-	// arbitrary limiter keys cannot evict it. There is one admin account, so
-	// counting all usernames together is equivalent to a per-account lockout.
-	if allowed, retry := s.loginAccountLimiter.allow(30, loginRateWindow); !allowed {
+	now := s.now().UTC()
+	if retry := s.loginFailures.retry(ip, now); retry > 0 {
 		w.Header().Set("Retry-After", retryString(retry))
 		w.Header().Set("Cache-Control", "no-store")
 		page := s.authPageData(r, "login")
@@ -363,7 +361,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusTooManyRequests, "auth", AuthView{
 			PageData: page,
 			Mode:     "login",
-			Error:    "Too many attempts for this account. Try again later.",
+			Error:    "Too many failed login attempts. Try again later.",
 		})
 		return
 	}
@@ -375,6 +373,10 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	compareErr := bcrypt.CompareHashAndPassword(hash, []byte(password))
 	if err != nil || compareErr != nil {
+		s.loginFailures.fail(ip, now)
+		if warn, count := s.loginFailureObserver.observe(now); warn {
+			s.logger.Warn("admin login failures high", "failures", count, "window", loginFailureAlertWindow.String())
+		}
 		s.logger.Warn("admin login failed", "username_hash", usernameLogValue(username), "ip", s.clientIP(r))
 		page := s.authPageData(r, "login")
 		page.CSRF = s.preauthCSRF(w, r)
@@ -394,7 +396,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.authLimiter.reset(rateKey)
-	s.loginAccountLimiter.reset()
+	s.loginFailures.succeed(ip)
 	s.clearPreauthCSRF(w)
 	s.logger.Info("admin login", "username", admin.Username, "ip", s.clientIP(r))
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -417,6 +419,12 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminPassword(w http.ResponseWriter, r *http.Request) {
+	ip := s.clientIP(r)
+	if allowed, retry := s.authLimiter.allow("admin-password-ip:"+ip, loginRateLimit, loginRateWindow); !allowed {
+		w.Header().Set("Retry-After", retryString(retry))
+		s.renderError(w, r, http.StatusTooManyRequests, "Slow down", "Too many password-change attempts. Try again later.")
+		return
+	}
 	session, ok := s.adminSession(r)
 	if !ok {
 		s.redirectToLogin(w, r)
@@ -441,6 +449,13 @@ func (s *Server) handleAdminPassword(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusUnprocessableEntity, "Password not changed", "The new passwords do not match.")
 		return
 	}
+	now := s.now().UTC()
+	sessionKey := "password:" + base64.RawURLEncoding.EncodeToString(session.TokenHash)
+	if retry := s.passwordFailures.retry(sessionKey, now); retry > 0 {
+		w.Header().Set("Retry-After", retryString(retry))
+		s.renderError(w, r, http.StatusTooManyRequests, "Slow down", "Too many failed password-change attempts. Try again later.")
+		return
+	}
 
 	admin, err := s.store.AdminByID(r.Context(), session.AdminID)
 	if err != nil {
@@ -449,6 +464,7 @@ func (s *Server) handleAdminPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(current)); err != nil {
+		s.passwordFailures.fail(sessionKey, now)
 		s.logger.Warn("admin password change rejected", "admin", admin.Username, "ip", s.clientIP(r))
 		s.renderError(w, r, http.StatusForbidden, "Password not changed", "The current password is incorrect.")
 		return
@@ -464,6 +480,8 @@ func (s *Server) handleAdminPassword(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "Password not changed", "Could not update the password.")
 		return
 	}
+	s.passwordFailures.succeed(sessionKey)
+	s.authLimiter.reset("admin-password-ip:" + ip)
 	s.clearKeyFlash(w)
 	s.clearAdminCookie(w)
 	s.logger.Info("admin password changed; all sessions revoked", "admin", admin.Username, "ip", s.clientIP(r))

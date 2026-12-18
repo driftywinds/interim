@@ -49,10 +49,12 @@
   cookie names. Sessions have absolute and idle timeouts; `/admin/logout-all`
   revokes every session for the admin. Changing the password verifies the
   current password, rehashes with bcrypt cost 12, and revokes all sessions.
-- Login has a per-IP counter and a separate per-account counter. Both use a
-  second limiter that a flood cannot evict; failed-login logs contain a hash of
-  the attempted username, not the raw text. Passwords must be at least 12
-  characters.
+- Login uses a per-IP request limiter and failure-only exponential cooldown;
+  it never uses a global hard lockout that outsiders could pin. A global
+  failure-spike warning is observation-only. Password changes use their own
+  per-IP request budget and failure cooldown keyed by the admin session.
+  Failed-login logs contain a hash of the attempted username, not the raw text.
+  Passwords must be at least 12 characters.
 - Generated user hashes are held server-side for the one-time admin flash; the
   raw hash is not placed in a cookie.
 - The anonymous user hash, per-file delete tokens, and resumable multipart upload
@@ -77,9 +79,16 @@
   refuses to run when the database knows no objects under the prefix or when
   more than half of the listed objects are unknown. Use a dedicated bucket and
   prefix; never share them with another instance or application.
-- Multipart part URL/report/status/complete/abort endpoints have per-intent and
-  per-IP rate budgets. Abort failures keep the intent pending rather than losing
-  the provider upload ID; the janitor retries and also aborts unknown provider
+- General request limiting uses per-IP token buckets in bounded, sharded
+  in-memory maps with O(1) least-recently-used eviction. The public file page
+  and metadata endpoint share 120 requests/minute per IP; delete attempts are
+  limited to 30 requests/10 minutes per IP. Upload status/completion/abort have
+  a shared 600 requests/minute per-IP guard before upload-token authentication,
+  and multipart part URL/report calls keep a 3000 requests/minute per-IP outer
+  budget. Per-intent budgets still apply. A flood can evict least-recently-used
+  buckets in a shard, but cannot force a full-map scan or block unrelated
+  shards. Abort failures keep the intent pending rather than losing the
+  provider upload ID; the janitor retries and also aborts unknown provider
   multipart uploads under the configured prefix.
 - Responses set a restrictive CSP, `nosniff`, frame denial, and
   `Referrer-Policy: no-referrer`. `connect-src` is narrowed to the configured S3

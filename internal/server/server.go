@@ -60,20 +60,22 @@ var (
 )
 
 type Server struct {
-	cfg                 config.Config
-	store               *store.Store
-	objects             objects.Store
-	logger              *slog.Logger
-	templates           map[string]*template.Template
-	static              http.Handler
-	assetVersion        string
-	downloads           *download.Signer
-	limiter             *rateLimiter
-	authLimiter         *rateLimiter
-	loginAccountLimiter *fixedRateLimiter
-	completionSlots     chan struct{}
-	dummyHash           []byte
-	now                 func() time.Time
+	cfg                  config.Config
+	store                *store.Store
+	objects              objects.Store
+	logger               *slog.Logger
+	templates            map[string]*template.Template
+	static               http.Handler
+	assetVersion         string
+	downloads            *download.Signer
+	limiter              *rateLimiter
+	authLimiter          *rateLimiter
+	loginFailures        *authFailureTracker
+	passwordFailures     *authFailureTracker
+	loginFailureObserver *loginFailureObserver
+	completionSlots      chan struct{}
+	dummyHash            []byte
+	now                  func() time.Time
 
 	keyFlashMu sync.Mutex
 	keyFlashes map[string]adminKeyFlash
@@ -103,20 +105,22 @@ func New(cfg config.Config, st *store.Store, obj objects.Store, logger *slog.Log
 	}
 
 	s := &Server{
-		cfg:                 cfg,
-		store:               st,
-		objects:             obj,
-		logger:              logger,
-		templates:           templates,
-		static:              http.FileServerFS(staticFS),
-		assetVersion:        staticAssetVersion(),
-		downloads:           downloads,
-		limiter:             newRateLimiter(),
-		authLimiter:         newRateLimiter(),
-		loginAccountLimiter: &fixedRateLimiter{},
-		completionSlots:     make(chan struct{}, completionLimit(cfg)),
-		now:                 time.Now,
-		keyFlashes:          make(map[string]adminKeyFlash),
+		cfg:                  cfg,
+		store:                st,
+		objects:              obj,
+		logger:               logger,
+		templates:            templates,
+		static:               http.FileServerFS(staticFS),
+		assetVersion:         staticAssetVersion(),
+		downloads:            downloads,
+		limiter:              newRateLimiter(),
+		authLimiter:          newRateLimiter(),
+		loginFailures:        newAuthFailureTracker(),
+		passwordFailures:     newAuthFailureTracker(),
+		loginFailureObserver: &loginFailureObserver{},
+		completionSlots:      make(chan struct{}, completionLimit(cfg)),
+		now:                  time.Now,
+		keyFlashes:           make(map[string]adminKeyFlash),
 	}
 	dummy, err := bcrypt.GenerateFromPassword([]byte("interim-dummy-password"), 12)
 	if err != nil {

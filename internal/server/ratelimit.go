@@ -1,116 +1,135 @@
 package server
 
 import (
+	"container/list"
+	"hash/maphash"
 	"math"
 	"sync"
 	"time"
 )
 
-const maxRateLimitWindows = 20000
+const (
+	maxRateLimitBuckets    = 20000
+	rateLimitShardCount    = 32
+	rateLimitShardCapacity = maxRateLimitBuckets / rateLimitShardCount
+)
 
-type rateWindow struct {
-	count int
-	reset time.Time
+type tokenBucket struct {
+	tokens   float64
+	capacity float64
+	window   time.Duration
+	last     time.Time
+	element  *list.Element
+}
+
+type rateLimitShard struct {
+	mu      sync.Mutex
+	buckets map[string]*tokenBucket
+	lru     *list.List
 }
 
 type rateLimiter struct {
-	mu      sync.Mutex
-	windows map[string]*rateWindow
-	lastGC  time.Time
-}
-
-// fixedRateLimiter protects a single global counter that must not be evicted by
-// a flood of unrelated keys. It is used for the single admin account.
-type fixedRateLimiter struct {
-	mu     sync.Mutex
-	window rateWindow
-}
-
-func (l *fixedRateLimiter) allow(limit int, window time.Duration) (bool, time.Duration) {
-	if limit <= 0 {
-		return true, 0
-	}
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.window.reset.IsZero() || now.After(l.window.reset) {
-		l.window = rateWindow{count: 1, reset: now.Add(window)}
-		return true, 0
-	}
-	if l.window.count >= limit {
-		return false, time.Until(l.window.reset)
-	}
-	l.window.count++
-	return true, 0
-}
-
-func (l *fixedRateLimiter) reset() {
-	l.mu.Lock()
-	l.window = rateWindow{}
-	l.mu.Unlock()
+	shards [rateLimitShardCount]rateLimitShard
+	seed   maphash.Seed
+	now    func() time.Time
 }
 
 func newRateLimiter() *rateLimiter {
-	return &rateLimiter{
-		windows: make(map[string]*rateWindow),
-		lastGC:  time.Now(),
+	l := &rateLimiter{
+		seed: maphash.MakeSeed(),
+		now:  time.Now,
 	}
+	for i := range l.shards {
+		l.shards[i].buckets = make(map[string]*tokenBucket)
+		l.shards[i].lru = list.New()
+	}
+	return l
 }
 
-// allow implements a fixed-window limiter. It returns false with the time
-// remaining before the window resets.
+func (l *rateLimiter) shardFor(key string) *rateLimitShard {
+	return &l.shards[int(maphash.String(l.seed, key)%rateLimitShardCount)]
+}
+
+// allow implements a token bucket. The bucket starts full at the configured
+// limit and refills continuously at limit/window, so two fixed windows cannot
+// stack their bursts at a boundary. It returns false with the wait until the
+// next token is available.
 func (l *rateLimiter) allow(key string, limit int, window time.Duration) (bool, time.Duration) {
-	if limit <= 0 {
+	if limit <= 0 || window <= 0 {
 		return true, 0
 	}
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	now := l.now()
+	shard := l.shardFor(key)
+	capacity := float64(limit)
+	ratePerSecond := float64(limit) / window.Seconds()
 
-	if now.Sub(l.lastGC) > 10*time.Minute {
-		for k, w := range l.windows {
-			if now.After(w.reset) {
-				delete(l.windows, k)
-			}
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
+	bucket, ok := shard.buckets[key]
+	if !ok {
+		if len(shard.buckets) >= rateLimitShardCapacity {
+			shard.evictOldestLocked()
 		}
-		l.lastGC = now
-	}
-	for len(l.windows) >= maxRateLimitWindows {
-		l.evictOldestLocked()
+		element := shard.lru.PushFront(key)
+		bucket = &tokenBucket{
+			tokens:   capacity,
+			capacity: capacity,
+			window:   window,
+			last:     now,
+			element:  element,
+		}
+		shard.buckets[key] = bucket
+	} else {
+		if bucket.capacity != capacity || bucket.window != window {
+			bucket.tokens = capacity
+			bucket.capacity = capacity
+			bucket.window = window
+			bucket.last = now
+		} else if now.After(bucket.last) {
+			bucket.tokens += now.Sub(bucket.last).Seconds() * ratePerSecond
+			if bucket.tokens > capacity {
+				bucket.tokens = capacity
+			}
+			bucket.last = now
+		} else if now.Before(bucket.last) {
+			bucket.last = now
+		}
+		shard.lru.MoveToFront(bucket.element)
 	}
 
-	entry, ok := l.windows[key]
-	if !ok || now.After(entry.reset) {
-		l.windows[key] = &rateWindow{count: 1, reset: now.Add(window)}
-		return true, 0
+	if bucket.tokens < 1 {
+		wait := time.Duration(math.Ceil((1 - bucket.tokens) / ratePerSecond * float64(time.Second)))
+		if wait < 0 {
+			wait = 0
+		}
+		return false, wait
 	}
-	if entry.count >= limit {
-		return false, time.Until(entry.reset)
-	}
-	entry.count++
+	bucket.tokens--
 	return true, 0
 }
 
-// evictOldestLocked removes the entry closest to expiry. Random eviction let a
-// key flood reset unrelated counters; auth counters use a separate limiter, so
-// even a full general-purpose map cannot evict them.
-func (l *rateLimiter) evictOldestLocked() {
-	var oldestKey string
-	var oldest time.Time
-	for key, entry := range l.windows {
-		if oldestKey == "" || entry.reset.Before(oldest) {
-			oldestKey, oldest = key, entry.reset
-		}
+// evictOldestLocked removes the least-recently-used bucket in this shard.
+// Sharding bounds the storage and avoids a full-map scan under one global lock;
+// a flood may evict old live buckets, but it cannot stall unrelated shards.
+func (s *rateLimitShard) evictOldestLocked() {
+	oldest := s.lru.Back()
+	if oldest == nil {
+		return
 	}
-	if oldestKey != "" {
-		delete(l.windows, oldestKey)
-	}
+	key, _ := oldest.Value.(string)
+	delete(s.buckets, key)
+	s.lru.Remove(oldest)
 }
 
 func (l *rateLimiter) reset(key string) {
-	l.mu.Lock()
-	delete(l.windows, key)
-	l.mu.Unlock()
+	shard := l.shardFor(key)
+	shard.mu.Lock()
+	if bucket, ok := shard.buckets[key]; ok {
+		delete(shard.buckets, key)
+		shard.lru.Remove(bucket.element)
+	}
+	shard.mu.Unlock()
 }
 
 func retrySeconds(d time.Duration) int {
