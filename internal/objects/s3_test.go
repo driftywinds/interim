@@ -61,3 +61,34 @@ func TestPresignPutSignsContentLength(t *testing.T) {
 		t.Fatalf("signed headers = %q, want content-length", headers)
 	}
 }
+
+func TestPresignGetForcesAttachmentAndOctetStream(t *testing.T) {
+	cfg := aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("access", "secret", ""),
+	}
+	client := s3.NewFromConfig(cfg, func(options *s3.Options) {
+		options.UsePathStyle = true
+		options.BaseEndpoint = aws.String("https://storage.example.test")
+	})
+	store := &S3Store{
+		presigner: s3.NewPresignClient(client),
+		bucket:    "interim",
+	}
+
+	signed, _, err := store.PresignGet(context.Background(), "files/objects/test", "report.html", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	if got := query.Get("response-content-type"); got != "application/octet-stream" {
+		t.Fatalf("response-content-type = %q, want application/octet-stream", got)
+	}
+	if got := query.Get("response-content-disposition"); !strings.HasPrefix(got, "attachment;") {
+		t.Fatalf("response-content-disposition = %q, want attachment", got)
+	}
+}

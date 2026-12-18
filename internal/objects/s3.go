@@ -382,8 +382,9 @@ func (s *S3Store) PresignPut(ctx context.Context, key, contentType, contentDispo
 func (s *S3Store) PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, time.Time, error) {
 	expiresAt := time.Now().UTC().Add(ttl)
 	input := &s3.GetObjectInput{
-		Bucket: aws.String(s.bucket),
-		Key:    aws.String(key),
+		Bucket:              aws.String(s.bucket),
+		Key:                 aws.String(key),
+		ResponseContentType: aws.String("application/octet-stream"),
 	}
 	if disposition := AttachmentDisposition(filename); disposition != "" {
 		input.ResponseContentDisposition = aws.String(disposition)
