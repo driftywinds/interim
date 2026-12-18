@@ -78,6 +78,7 @@ type Config struct {
 	MaxConcurrentCompletions   int
 
 	PublicUploadsEnabled bool
+	FileHashingEnabled   bool
 	SweepOrphans         bool
 	SweepOnStartup       bool
 
@@ -314,6 +315,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	fileHashingEnabled, err := parseBool("FILE_HASHING_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
 
 	downloadWorkerEnabled, err := parseBool("DOWNLOAD_WORKER_ENABLED", false)
 	if err != nil {
@@ -387,6 +392,7 @@ func Load() (Config, error) {
 		MultipartSignPartLength:    multipartSignPartLength,
 		MaxConcurrentCompletions:   maxConcurrentCompletions,
 		PublicUploadsEnabled:       publicUploadsEnabled,
+		FileHashingEnabled:         fileHashingEnabled,
 		SweepOrphans:               sweepOrphans,
 		SweepOnStartup:             sweepOnStartup,
 		DownloadWorkerEnabled:      downloadWorkerEnabled,

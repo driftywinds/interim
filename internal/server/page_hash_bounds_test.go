@@ -32,6 +32,7 @@ func TestFilePageSkipsChecksumReadForLargeObject(t *testing.T) {
 	t.Cleanup(func() { pageHashMaxBytes = oldMax })
 
 	env := newTestEnv(t, 20<<20, 5<<20)
+	env.server.cfg.FileHashingEnabled = true
 	result := env.upload(t, "", "too-large-for-lazy-hash.bin", []byte("four"))
 	if result.Status != http.StatusCreated {
 		t.Fatalf("upload status = %d: %s", result.Status, result.Body)
@@ -62,6 +63,7 @@ func TestFilePageChecksumReadIsTimeBounded(t *testing.T) {
 	t.Cleanup(func() { pageHashTimeout = oldTimeout })
 
 	env := newTestEnv(t, 20<<20, 5<<20)
+	env.server.cfg.FileHashingEnabled = true
 	data := []byte("bounded")
 	result := env.upload(t, "", "slow-hash.bin", data)
 	if result.Status != http.StatusCreated {

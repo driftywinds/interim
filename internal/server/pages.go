@@ -73,19 +73,23 @@ func (s *Server) handleFilePage(w http.ResponseWriter, r *http.Request) {
 			file.Views++
 		}
 	}
-	hashes := fileHashes{MD5: file.MD5, SHA256: file.SHA256}
-	hashesUnavailable := hashes.MD5 == "" || hashes.SHA256 == ""
-	if hashesUnavailable && file.Size <= pageHashMaxBytes {
-		hashCtx, cancel := context.WithTimeout(r.Context(), pageHashTimeout)
-		computed, err := s.hashObject(hashCtx, file.ObjectKey)
-		cancel()
-		if err != nil {
-			s.logger.Warn("hash file for page", "file_id", s.logID(file.ID), "error", err)
-		} else {
-			hashes = computed
-			hashesUnavailable = false
-			if err := s.store.SetFileHashes(r.Context(), file.ID, hashes.MD5, hashes.SHA256); err != nil {
-				s.logger.Warn("save file hashes", "file_id", s.logID(file.ID), "error", err)
+	hashes := fileHashes{}
+	hashesUnavailable := false
+	if s.cfg.FileHashingEnabled {
+		hashes = fileHashes{MD5: file.MD5, SHA256: file.SHA256}
+		hashesUnavailable = hashes.MD5 == "" || hashes.SHA256 == ""
+		if hashesUnavailable && file.Size <= pageHashMaxBytes {
+			hashCtx, cancel := context.WithTimeout(r.Context(), pageHashTimeout)
+			computed, err := s.hashObject(hashCtx, file.ObjectKey)
+			cancel()
+			if err != nil {
+				s.logger.Warn("hash file for page", "file_id", s.logID(file.ID), "error", err)
+			} else {
+				hashes = computed
+				hashesUnavailable = false
+				if err := s.store.SetFileHashes(r.Context(), file.ID, hashes.MD5, hashes.SHA256); err != nil {
+					s.logger.Warn("save file hashes", "file_id", s.logID(file.ID), "error", err)
+				}
 			}
 		}
 	}

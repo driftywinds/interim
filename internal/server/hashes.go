@@ -15,9 +15,10 @@ type fileHashes struct {
 	SHA256 string
 }
 
-// Lazy page checksums are display-only. Keep the read bounded so a large or
-// slow stored object can never hold a file page open. Larger files show the
-// page immediately and omit the checksum section.
+// Lazy page checksums are display-only and opt-in via FILE_HASHING_ENABLED.
+// When enabled, keep the read bounded so a large or slow stored object can
+// never hold a file page open. Larger files show the page immediately and
+// omit the checksum section.
 var (
 	pageHashMaxBytes int64 = 8 << 20
 	pageHashTimeout        = 2 * time.Second

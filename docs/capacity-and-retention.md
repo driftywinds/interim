@@ -7,15 +7,18 @@ the object is verified. The actual object size is checked with `HeadObject` at
 completion and must match the declared size exactly; a mismatch is rejected and
 the staging object is deleted.
 
-File checksums are cached metadata, not part of quota accounting. When a live
-page has no cached pair and the file is at most 8 MiB, interim attempts a
-server-side read for at most two seconds, computes MD5 and SHA-256, and stores
-them in `files.md5` and `files.sha256`. Larger files never trigger a checksum
-read; their page omits the checksum section. A slow or failed read also leaves
-both columns empty. In every case the page renders the download button and says
-hashes are unavailable instead of holding the page open. A later view retries
-the bounded read only for eligible files, and cached hashes are always shown
-without a storage read.
+File checksums are optional cached metadata, not part of quota accounting.
+`FILE_HASHING_ENABLED=false` (the default) performs no server-side hashing and
+shows no checksum section. Existing cached columns are kept but are not shown
+until the flag is enabled.
+
+When the flag is true and a live page has no cached pair for a file at most
+8 MiB, interim attempts a server-side read for at most two seconds, computes
+MD5 and SHA-256, and stores them in `files.md5` and `files.sha256`. Cached
+hashes display immediately. Larger files never trigger a checksum read; their
+page omits the checksum section. A slow or failed read also leaves both columns
+empty and the page says hashes are unavailable instead of holding the page
+open. A later view retries the bounded read only for eligible files.
 
 Set `MAX_STORAGE=0` (or `MAX_STORAGE=unlimited`) to disable the global cap. The
 per-file limit still applies and `/api/v1/status` reports
