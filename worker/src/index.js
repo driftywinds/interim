@@ -1,6 +1,8 @@
 import { AwsClient } from "aws4fetch";
 
 const TOKEN_VERSION = 1;
+const DOWNLOAD_CONTENT_TYPE = "application/octet-stream";
+const DOWNLOAD_CSP = "sandbox; default-src 'none'";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -83,7 +85,6 @@ export default {
 
         const headers = new Headers();
         for (const name of [
-            "content-type",
             "content-length",
             "content-range",
             "accept-ranges",
@@ -93,9 +94,7 @@ export default {
             const value = upstream.headers.get(name);
             if (value) headers.set(name, value);
         }
-        if (!headers.has("content-type")) {
-            headers.set("content-type", "application/octet-stream");
-        }
+        headers.set("content-type", DOWNLOAD_CONTENT_TYPE);
         if (!headers.has("accept-ranges")) {
             headers.set("accept-ranges", "bytes");
         }
@@ -104,6 +103,7 @@ export default {
         headers.set("cdn-cache-control", "no-store");
         headers.set("referrer-policy", "no-referrer");
         headers.set("x-content-type-options", "nosniff");
+        headers.set("content-security-policy", DOWNLOAD_CSP);
         addCORS(headers, env, request);
 
         return new Response(request.method === "HEAD" ? null : upstream.body, {
@@ -205,6 +205,7 @@ function preflight(request, env) {
             "access-control-allow-methods": "GET, HEAD, OPTIONS",
             "access-control-allow-headers": "Range, If-Range",
             "access-control-max-age": "86400",
+            "content-security-policy": DOWNLOAD_CSP,
             "vary": "Origin",
         },
     });
@@ -213,6 +214,7 @@ function preflight(request, env) {
 function errorResponse(status, message, env, request) {
     const headers = new Headers({
         "content-type": "text/plain; charset=utf-8",
+        "content-security-policy": DOWNLOAD_CSP,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
     });

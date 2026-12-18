@@ -39,8 +39,10 @@ S3_AUTO_CREATE_BUCKET=false
 - The Worker sets `Cache-Control: private, no-store`; do not cache tokenized
   downloads.
 - `S3_PUBLIC_ENDPOINT` remains the B2 endpoint for uploads, not the Worker.
-- The Worker sets `Content-Disposition`, supports `HEAD`, and forwards `Range`
-  so large downloads can resume.
+- The Worker sets `Content-Disposition: attachment` and
+  `Content-Type: application/octet-stream` regardless of stored type, sends
+  `Content-Security-Policy: sandbox; default-src 'none'`, supports `HEAD`, and
+  forwards `Range` so large downloads can resume.
 - `B2_KEY_PREFIX` is required and must end with `/`; the Worker fails closed
   outside that prefix.
 - Worker URLs must use HTTPS. `DOWNLOAD_WORKER_URLS` rejects plain HTTP.

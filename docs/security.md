@@ -19,6 +19,11 @@
   in `localStorage`, so it has the same sensitivity as the delete token.
 - Download links are short-lived signed S3 GETs or worker-proxied token URLs;
   objects are private.
+- Download responses force `Content-Type: application/octet-stream` and
+  `Content-Disposition: attachment` regardless of the stored content type.
+  Presigned S3 GETs carry those response overrides; the Worker sets the same
+  headers plus `Content-Security-Policy: sandbox; default-src 'none'` and
+  `X-Content-Type-Options: nosniff`.
 - User hashes, upload tokens, and delete tokens are hashed at rest.
 - With public uploads disabled, upload intents require a valid, non-revoked,
   admin-approved hash. Existing hashes are not grandfathered in; approval is an

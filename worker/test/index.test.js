@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
+import worker, {
     contentDisposition,
     objectURL,
     validObjectKey,
@@ -84,4 +84,36 @@ test("objectURL requires HTTPS and encodes each key segment", () => {
 test("contentDisposition escapes a fallback name and encodes UTF-8", () => {
     const header = contentDisposition("café \"report\".pdf");
     assert.match(header, /^attachment; filename="caf_ _report_.pdf"; filename\*=UTF-8''caf%C3%A9%20%22report%22\.pdf$/);
+});
+
+test("Worker downloads force octet-stream and a sandbox CSP", async () => {
+    const token = await signedToken({ v: 1, k: "files/object-id", n: "report.html", e: 2000000000 });
+    const env = {
+        DOWNLOAD_TOKEN_SECRET: SECRET,
+        B2_KEY_PREFIX: "files/",
+        B2_ENDPOINT: "https://s3.example.test",
+        B2_BUCKET: "interim",
+        B2_ACCESS_KEY_ID: "access",
+        B2_SECRET_ACCESS_KEY: "secret",
+        B2_REGION: "us-east-1",
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response("active bytes", {
+        status: 200,
+        headers: { "content-type": "text/html", "content-length": "12" },
+    });
+    try {
+        const response = await worker.fetch(new Request(`https://dl.example.test/d/${token}`), env);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("content-type"), "application/octet-stream");
+        assert.equal(response.headers.get("content-security-policy"), "sandbox; default-src 'none'");
+        assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+        assert.equal(await response.text(), "active bytes");
+
+        const missing = await worker.fetch(new Request("https://dl.example.test/not-a-download"), env);
+        assert.equal(missing.status, 404);
+        assert.equal(missing.headers.get("content-security-policy"), "sandbox; default-src 'none'");
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
 });

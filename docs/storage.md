@@ -22,8 +22,9 @@ proxy; do not rewrite the signed host/path.
 The bucket should be private. The browser receives a PUT URL scoped to one
 staging object key and a short expiry. interim sets `Content-Disposition:
 attachment` through the signed PUT headers; in S3 download mode it also adds a
-response override to signed GETs. In worker mode the Worker sets the response
-header.
+response override to signed GETs for both attachment disposition and
+`application/octet-stream`, regardless of the stored type. In worker mode the
+Worker sets those response headers plus a sandbox CSP.
 
 ## Upload staging and write-only credentials
 

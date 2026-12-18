@@ -154,7 +154,9 @@ See [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platf
 - Streams the B2 response without buffering it in Worker memory.
 - Forwards `Range` / `If-Range` and preserves `206 Partial Content`.
 - Supports `HEAD`.
-- Sets `Content-Disposition: attachment`.
+- Sets `Content-Disposition: attachment` and
+  `Content-Type: application/octet-stream`, ignoring the stored type.
+- Sends `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`.
 - Sets `Cache-Control: private, no-store` so a cached response cannot outlive
   the token.
 - Optionally adds CORS headers for `fetch()`-style API clients.
