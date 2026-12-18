@@ -299,6 +299,12 @@ func (s *Server) retainOnDownload(ctx context.Context, file store.File) store.Fi
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	expiresAt := now.Add(retention)
+	if maxLifetime := s.cfg.RetentionMaxLifetime; maxLifetime > 0 {
+		ceiling := file.CreatedAt.UTC().Add(maxLifetime)
+		if ceiling.Before(expiresAt) {
+			expiresAt = ceiling
+		}
+	}
 	extended, err := s.store.ExtendFileExpiry(ctx, file.ID, now, expiresAt)
 	if err != nil {
 		s.logger.Error("extend file retention on download", "file_id", s.logID(file.ID), "error", err)

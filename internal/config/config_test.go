@@ -22,6 +22,7 @@ func withBaseEnv(t *testing.T) {
 	t.Setenv("MAX_STORAGE", "20GB")
 	t.Setenv("MAX_FILE_SIZE", "5GB")
 	t.Setenv("RETENTION", "7d")
+	t.Setenv("RETENTION_MAX_LIFETIME", "")
 	t.Setenv("CONTACT_EMAIL", "")
 	t.Setenv("DONATION_URL", "")
 }
@@ -46,6 +47,9 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg.ExtendRetentionOnDownload {
 		t.Error("RETENTION_EXTEND_ON_DOWNLOAD should default to false")
+	}
+	if cfg.RetentionMaxLifetime != 0 {
+		t.Errorf("RetentionMaxLifetime should be disabled with sliding retention: %v", cfg.RetentionMaxLifetime)
 	}
 	if cfg.UploadURLTTL != 30*time.Minute || cfg.UploadIntentTTL != 45*time.Minute {
 		t.Errorf("upload TTLs = %v / %v", cfg.UploadURLTTL, cfg.UploadIntentTTL)
@@ -373,6 +377,79 @@ func TestRetentionExtendOnDownload(t *testing.T) {
 	if !cfg.ExtendRetentionOnDownload {
 		t.Fatal("RETENTION_EXTEND_ON_DOWNLOAD=true was not applied")
 	}
+}
+
+func TestRetentionMaxLifetimeConfig(t *testing.T) {
+	t.Run("defaults to 30d when sliding is enabled", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.RetentionMaxLifetime != 30*24*time.Hour {
+			t.Fatalf("RetentionMaxLifetime = %v, want 30d", cfg.RetentionMaxLifetime)
+		}
+	})
+	t.Run("default covers longer retention", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION", "45d")
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.RetentionMaxLifetime != 45*24*time.Hour {
+			t.Fatalf("RetentionMaxLifetime = %v, want 45d", cfg.RetentionMaxLifetime)
+		}
+	})
+	t.Run("explicit ceiling is applied only with sliding", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION_MAX_LIFETIME", "90d")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.RetentionMaxLifetime != 0 {
+			t.Fatalf("RetentionMaxLifetime with sliding disabled = %v, want 0", cfg.RetentionMaxLifetime)
+		}
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		cfg, err = Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.RetentionMaxLifetime != 90*24*time.Hour {
+			t.Fatalf("explicit RetentionMaxLifetime = %v, want 90d", cfg.RetentionMaxLifetime)
+		}
+	})
+	t.Run("zero explicitly disables", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		t.Setenv("RETENTION_MAX_LIFETIME", "0")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.RetentionMaxLifetime != 0 {
+			t.Fatalf("RetentionMaxLifetime = %v, want 0", cfg.RetentionMaxLifetime)
+		}
+	})
+	t.Run("rejects a ceiling below retention", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		t.Setenv("RETENTION_MAX_LIFETIME", "3d")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() accepted RETENTION_MAX_LIFETIME below RETENTION")
+		}
+	})
+	t.Run("rejects an unparseable ceiling", func(t *testing.T) {
+		withBaseEnv(t)
+		t.Setenv("RETENTION_EXTEND_ON_DOWNLOAD", "true")
+		t.Setenv("RETENTION_MAX_LIFETIME", "forever-ish")
+		if _, err := Load(); err == nil {
+			t.Fatal("Load() accepted an invalid RETENTION_MAX_LIFETIME")
+		}
+	})
 }
 
 func TestLoadRejectsBadValues(t *testing.T) {

@@ -89,6 +89,7 @@ type statusDTO struct {
 	RetentionSeconds          int64     `json:"retention_seconds"`
 	RetentionHuman            string    `json:"retention_human"`
 	RetentionExtendOnDownload bool      `json:"retention_extend_on_download"`
+	RetentionMaxLifetime      int64     `json:"retention_max_lifetime_seconds"`
 	MaxFileSize               int64     `json:"max_file_size_bytes"`
 	DownloadURLTTL            int64     `json:"download_url_ttl_seconds"`
 	ServerTime                time.Time `json:"server_time"`
@@ -365,6 +366,7 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 		RetentionSeconds:          int64(s.cfg.Retention.Seconds()),
 		RetentionHuman:            retentionLabel(s.cfg.Retention),
 		RetentionExtendOnDownload: s.cfg.ExtendRetentionOnDownload,
+		RetentionMaxLifetime:      int64(s.cfg.RetentionMaxLifetime / time.Second),
 		MaxFileSize:               s.cfg.MaxFileSize,
 		DownloadURLTTL:            int64(s.cfg.DownloadTTL.Seconds()),
 		ServerTime:                s.now().UTC(),
