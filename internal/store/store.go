@@ -18,8 +18,9 @@ import (
 var schemaSQL string
 
 var (
-	ErrNotFound     = errors.New("not found")
-	ErrAlreadySetup = errors.New("admin account already exists")
+	ErrNotFound           = errors.New("not found")
+	ErrAlreadySetup       = errors.New("admin account already exists")
+	ErrUnapprovedKeyLimit = errors.New("unapproved user-hash limit reached")
 )
 
 type Store struct {
@@ -60,7 +61,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 12"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 13"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("set schema version: %w", err)
 	}

@@ -67,6 +67,7 @@ type Config struct {
 	UploadURLTTL               time.Duration
 	UploadIntentTTL            time.Duration
 	MaxFiles                   int64
+	MaxUnapprovedKeys          int64
 	MaxPendingUploadsPerClient int
 	MaxReservedBytesPerClient  int64
 	MultipartEnabled           bool
@@ -146,6 +147,10 @@ func Load() (Config, error) {
 	}
 
 	maxFiles, err := parseInt64Limit("MAX_FILES", 100000, 0, 1_000_000_000)
+	if err != nil {
+		return Config{}, err
+	}
+	maxUnapprovedKeys, err := parseInt64Limit("MAX_UNAPPROVED_KEYS", 1000, 0, 1_000_000)
 	if err != nil {
 		return Config{}, err
 	}
@@ -367,6 +372,7 @@ func Load() (Config, error) {
 		UploadURLTTL:               uploadURLTTL,
 		UploadIntentTTL:            uploadIntentTTL,
 		MaxFiles:                   maxFiles,
+		MaxUnapprovedKeys:          maxUnapprovedKeys,
 		MaxPendingUploadsPerClient: maxPending,
 		MaxReservedBytesPerClient:  maxReservedBytes,
 		MultipartEnabled:           multipartEnabled,

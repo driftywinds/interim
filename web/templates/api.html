@@ -125,7 +125,7 @@ X-Upload-Token: UPLOAD_TOKEN
         <summary><strong>Create a user hash</strong> <code>POST /keys</code></summary>
         <div class="endpoint">
             {{if .PublicUploads}}
-            <p>Creates an API credential. No authentication required. Subject to per-IP rate limits. New hashes are not approved for restricted uploads until an admin approves them.</p>
+            <p>Creates an API credential. No authentication required. Subject to per-IP rate limits and the global unapproved user-hash cap. New hashes are not approved for restricted uploads until an admin approves them.</p>
             {{else}}
             <p>Disabled on this instance because public uploads are off. Ask the admin to generate a hash in <code>/admin</code>.</p>
             {{end}}
@@ -288,6 +288,7 @@ X-Delete-Token: token_from_intent</code></pre>
         <tr><td>410</td><td><code>expired</code> / <code>upload_expired</code></td><td>The file retention period or upload window has ended.</td></tr>
         <tr><td>413</td><td><code>file_too_large</code> / <code>part_size_mismatch</code></td><td>Declared or actual object exceeds the file cap, or a provider part does not match its declared size.</td></tr>
         <tr><td>429</td><td><code>rate_limited</code></td><td>Too many requests; check <code>Retry-After</code>.</td></tr>
+        <tr><td>503</td><td><code>key_capacity_reached</code></td><td>The global cap on unapproved user hashes is full; ask the admin for a hash.</td></tr>
         <tr><td>507</td><td><code>storage_full</code></td><td>No storage capacity available.</td></tr>
         </tbody>
     </table>

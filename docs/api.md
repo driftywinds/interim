@@ -9,6 +9,10 @@ disabled, and every existing or self-created hash stays unapproved until an
 admin approves it in `/admin`. Anonymous uploads return
 `401 uploads_restricted`; a valid but unapproved hash returns
 `403 upload_not_allowed`. Completion and abort still use only the upload token.
+Public user-hash creation is globally capped by `MAX_UNAPPROVED_KEYS` (default
+`1000`; `0` disables it). At the cap, `POST /api/v1/keys` returns
+`503 key_capacity_reached`; admin-created approved hashes do not consume the
+cap, and approving an unapproved hash frees a slot.
 
 ```sh
 # Create a user hash (shown once; public mode only)
