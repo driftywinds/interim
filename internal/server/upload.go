@@ -491,6 +491,18 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	maxFileSize, retention, err := s.keyLimitsForID(r.Context(), intent.APIKeyID)
+	if err != nil {
+		if errors.Is(err, errUploadKeyUnavailable) {
+			s.failUploadIntent(intent, "The upload's user hash was revoked, unapproved, or removed.")
+			s.writeAPIError(w, r, http.StatusForbidden, "upload_not_allowed", "The upload's user hash is no longer allowed to upload.")
+			return
+		}
+		s.logger.Error("read user hash limits", "upload_id", s.logID(intent.ID), "error", err)
+		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not read the user hash limits.")
+		return
+	}
+
 	if intent.MultipartUploadID != "" {
 		parts, err := s.store.UploadParts(r.Context(), intent.ID)
 		if err != nil {
@@ -556,13 +568,6 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		s.writeAPIError(w, r, http.StatusBadGateway, "storage_error", "Could not verify the uploaded object.")
 		return
 	}
-	maxFileSize, retention, err := s.keyLimitsForID(r.Context(), intent.APIKeyID)
-	if err != nil {
-		s.logger.Error("read user hash limits", "upload_id", s.logID(intent.ID), "error", err)
-		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not read the user hash limits.")
-		return
-	}
-
 	switch {
 	case info.Size <= 0:
 		s.failUploadIntent(intent, "Uploaded object is empty.")
@@ -666,6 +671,36 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusCreated, completeUploadDTO{UploadID: intent.ID, File: s.fileDTO(file)})
 }
 
+// rejectUnavailableUploadOwner closes a pending upload when its owning user
+// hash was revoked, is no longer approved in restricted mode, or was removed.
+// It claims the intent before aborting/refunding. Abort itself only uses the
+// upload token and is intentionally not gated by this check.
+func (s *Server) rejectUnavailableUploadOwner(w http.ResponseWriter, r *http.Request, intent store.UploadIntent) bool {
+	if intent.APIKeyID == nil {
+		return false
+	}
+	if _, _, err := s.keyLimitsForID(r.Context(), intent.APIKeyID); err == nil {
+		return false
+	} else if !errors.Is(err, errUploadKeyUnavailable) {
+		s.logger.Error("recheck upload user hash", "upload_id", s.logID(intent.ID), "error", err)
+		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not verify the upload's user hash.")
+		return true
+	}
+	claimed, err := s.store.ClaimUploadIntent(r.Context(), intent.ID, claimExpiring, s.now())
+	if err != nil {
+		s.logger.Error("claim denied upload", "upload_id", s.logID(intent.ID), "error", err)
+		s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not close the upload.")
+		return true
+	}
+	if !claimed {
+		s.writeAPIError(w, r, http.StatusConflict, "upload_busy", "Another completion, abort, or expiry is already in progress. Retry shortly.")
+		return true
+	}
+	s.failUploadIntentWithClaim(intent, claimExpiring, "The upload's user hash was revoked, unapproved, or removed.")
+	s.writeAPIError(w, r, http.StatusForbidden, "upload_not_allowed", "The upload's user hash is no longer allowed to upload.")
+	return true
+}
+
 func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.uploadRateLimit(w, r, "uploadcontrol:"+s.clientIP(r), 600, time.Minute) {
 		return
@@ -683,6 +718,9 @@ func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if intent.Claim != "" {
 		s.writeAPIError(w, r, http.StatusConflict, "upload_busy", "This upload is finalizing. Retry shortly.")
+		return
+	}
+	if intent.State == "pending" && s.rejectUnavailableUploadOwner(w, r, intent) {
 		return
 	}
 	if intent.State == "pending" && !intent.ExpiresAt.After(s.now().UTC()) {
@@ -737,6 +775,9 @@ func (s *Server) handleUploadPartURLs(w http.ResponseWriter, r *http.Request) {
 	}
 	if intent.Claim != "" {
 		s.writeAPIError(w, r, http.StatusConflict, "upload_busy", "This upload is finalizing. Retry shortly.")
+		return
+	}
+	if s.rejectUnavailableUploadOwner(w, r, intent) {
 		return
 	}
 	partURLBudget := intent.PartCount*2 + 200
@@ -809,6 +850,9 @@ func (s *Server) handleUploadPartReport(w http.ResponseWriter, r *http.Request) 
 	}
 	if intent.Claim != "" {
 		s.writeAPIError(w, r, http.StatusConflict, "upload_busy", "This upload is finalizing. Retry shortly.")
+		return
+	}
+	if s.rejectUnavailableUploadOwner(w, r, intent) {
 		return
 	}
 	reportBudget := intent.PartCount*3 + 100

@@ -56,7 +56,8 @@ func (s *Server) logID(id string) string {
 }
 
 var (
-	errUnauthorized = errors.New("unauthorized")
+	errUnauthorized         = errors.New("unauthorized")
+	errUploadKeyUnavailable = errors.New("upload user hash is no longer available")
 )
 
 type Server struct {
@@ -342,10 +343,12 @@ func (s *Server) keyLimitsForID(ctx context.Context, keyID *string) (int64, time
 	key, err := s.store.APIKeyByID(ctx, *keyID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			maxFileSize, retention := s.keyLimits(nil)
-			return maxFileSize, retention, nil
+			return 0, 0, errUploadKeyUnavailable
 		}
 		return 0, 0, err
+	}
+	if key.Disabled || (!s.cfg.PublicUploadsEnabled && !key.Approved) {
+		return 0, 0, errUploadKeyUnavailable
 	}
 	maxFileSize, retention := s.keyLimits(&key)
 	return maxFileSize, retention, nil

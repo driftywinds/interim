@@ -8,7 +8,14 @@ require an admin-approved user hash. In that mode `POST /api/v1/keys` is
 disabled, and every existing or self-created hash stays unapproved until an
 admin approves it in `/admin`. Anonymous uploads return
 `401 uploads_restricted`; a valid but unapproved hash returns
-`403 upload_not_allowed`. Completion and abort still use only the upload token.
+`403 upload_not_allowed`. Pending upload status, part URLs/report and completion
+also re-check the owning hash's current state. A disabled hash, an unapproved
+hash while uploads are restricted, or a missing hash row closes and fails the
+pending intent (abort provider multipart, delete staging, refund through the
+normal hold) and returns `403 upload_not_allowed`; later upload calls see
+`410 upload_closed`. Abort authenticates only with the upload token and still
+returns `204` for revoked or terminal uploads. Already committed files remain
+available after later hash revocation.
 Public user-hash creation is globally capped by `MAX_UNAPPROVED_KEYS` (default
 `1000`; `0` disables it). At the cap, `POST /api/v1/keys` returns
 `503 key_capacity_reached`; admin-created approved hashes do not consume the

@@ -33,6 +33,12 @@ cap, `POST /api/v1/keys` returns `503 key_capacity_reached`; approving an
 unapproved hash frees a slot. Unapproving an approved hash puts it back in the
 unapproved count, and admin actions are never blocked by the cap.
 
+Revoking a hash blocks new authenticated API requests and makes pending upload
+status, part URL/report and completion requests fail, close and refund the
+intent. Unapproving has the same effect on pending uploads only while public
+uploads are disabled. Abort still works with only the upload token. Files
+already committed remain available.
+
 Admin POSTs are CSRF-protected. Login has a per-IP request budget and a
 failure-only per-IP cooldown: after 5 consecutive wrong passwords, delays start
 at 30 seconds and double up to 15 minutes. A successful login clears that
