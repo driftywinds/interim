@@ -1690,7 +1690,7 @@ func TestFilePageHashFailureStillOffersDownload(t *testing.T) {
 	if !bytes.Contains([]byte(body), []byte("Download File")) {
 		t.Fatal("file page hid the download after checksum failure")
 	}
-	if !bytes.Contains([]byte(body), []byte("File hashes are temporarily unavailable")) {
+	if !bytes.Contains([]byte(body), []byte("File hashes are not available for this file")) {
 		t.Fatal("file page did not report unavailable hashes")
 	}
 	file, err := env.store.FileByID(context.Background(), result.ID)

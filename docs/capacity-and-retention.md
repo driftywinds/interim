@@ -8,12 +8,14 @@ completion and must match the declared size exactly; a mismatch is rejected and
 the staging object is deleted.
 
 File checksums are cached metadata, not part of quota accounting. When a live
-file page needs hashes that are not cached, interim streams the stored object
-through the server to compute MD5 and SHA-256 and stores them in `files.md5`
-and `files.sha256`. This can add a full-object read (storage egress and page
-latency) on that page view; later views read only SQLite. Files that predate the
-checksum columns are filled in lazily the same way. A failed read does not block
-the download and leaves the hashes empty so the next view retries.
+page has no cached pair and the file is at most 8 MiB, interim attempts a
+server-side read for at most two seconds, computes MD5 and SHA-256, and stores
+them in `files.md5` and `files.sha256`. Larger files never trigger a checksum
+read; their page omits the checksum section. A slow or failed read also leaves
+both columns empty. In every case the page renders the download button and says
+hashes are unavailable instead of holding the page open. A later view retries
+the bounded read only for eligible files, and cached hashes are always shown
+without a storage read.
 
 Set `MAX_STORAGE=0` (or `MAX_STORAGE=unlimited`) to disable the global cap. The
 per-file limit still applies and `/api/v1/status` reports

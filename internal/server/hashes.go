@@ -7,12 +7,21 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"time"
 )
 
 type fileHashes struct {
 	MD5    string
 	SHA256 string
 }
+
+// Lazy page checksums are display-only. Keep the read bounded so a large or
+// slow stored object can never hold a file page open. Larger files show the
+// page immediately and omit the checksum section.
+var (
+	pageHashMaxBytes int64 = 8 << 20
+	pageHashTimeout        = 2 * time.Second
+)
 
 // hashReader computes display checksums only. MD5 is included because it is a
 // widely used file identifier, not for authentication or integrity decisions.

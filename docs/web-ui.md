@@ -48,11 +48,13 @@ limit. A visitor who hits it receives a 429 page asking them to try again
 shortly. Download-link requests use a separate shared 120 requests/10 minutes
 per-IP budget.
 
-Each live file page shows the file's MD5 and SHA-256 checksums. They are
-computed from the stored object on the first live page view that needs them and
-cached in SQLite. Files that predate checksums are filled in the same way. If
-the stored object cannot be read, the page still offers the download and says
-the hashes are temporarily unavailable; a later refresh retries.
+Each live file page shows cached MD5 and SHA-256 checksums when both exist. For
+an uncached file of at most 8 MiB, the first page view attempts a checksum read
+for at most two seconds and caches both values if it finishes. Larger files are
+never read for checksums. If the read fails or times out, the download button
+still appears and the page says hashes are unavailable. A later refresh retries
+only the eligible bounded read. Files that predate checksums follow the same
+rule.
 
 The expiry tip uses the file's stored retention rule, including the per-file
 snapshot. It reads, for example, “Tip This file is removed automatically 10 days
