@@ -805,6 +805,7 @@ func TestCompletionCopiesToLiveObject(t *testing.T) {
 
 func TestMultipartUploadResumeAndComplete(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 20)
+	env.server.cfg.FileHashingEnabled = true
 	env.server.cfg.MultipartEnabled = true
 	env.server.cfg.MultipartThreshold = 1
 	env.server.cfg.MultipartPartSize = 3
@@ -1618,6 +1619,7 @@ func TestFileViewAndDownloadCounters(t *testing.T) {
 
 func TestFilePageShowsHashesAndCachesThem(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
+	env.server.cfg.FileHashingEnabled = true
 	data := []byte("hello interim")
 	result := env.upload(t, "", "hashed.txt", data)
 	if result.Status != http.StatusCreated {
@@ -1676,6 +1678,7 @@ func TestFilePageShowsHashesAndCachesThem(t *testing.T) {
 
 func TestFilePageHashFailureStillOffersDownload(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
+	env.server.cfg.FileHashingEnabled = true
 	data := []byte("retry the checksums")
 	result := env.upload(t, "", "unavailable-hashes.txt", data)
 	if result.Status != http.StatusCreated {

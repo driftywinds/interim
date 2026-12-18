@@ -23,6 +23,7 @@ func withBaseEnv(t *testing.T) {
 	t.Setenv("MAX_FILE_SIZE", "5GB")
 	t.Setenv("RETENTION", "7d")
 	t.Setenv("RETENTION_MAX_LIFETIME", "")
+	t.Setenv("FILE_HASHING_ENABLED", "")
 	t.Setenv("SWEEP_ORPHANS", "")
 	t.Setenv("SWEEP_ON_STARTUP", "")
 	t.Setenv("CONTACT_EMAIL", "")
@@ -58,6 +59,9 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg.AdminIdleTimeout != 2*time.Hour || cfg.SweepOrphans || cfg.SweepOnStartup {
 		t.Errorf("session/sweep defaults = %v / %v / %v", cfg.AdminIdleTimeout, cfg.SweepOrphans, cfg.SweepOnStartup)
+	}
+	if cfg.FileHashingEnabled {
+		t.Error("FILE_HASHING_ENABLED should default to false")
 	}
 	if cfg.MaxFileSize != MaxSinglePutSize {
 		t.Errorf("max file size = %d", cfg.MaxFileSize)
@@ -105,6 +109,18 @@ func TestSweepOrphansCanBeEnabled(t *testing.T) {
 	}
 	if !cfg.SweepOrphans || cfg.SweepOnStartup {
 		t.Fatalf("sweep settings = runtime %v startup %v", cfg.SweepOrphans, cfg.SweepOnStartup)
+	}
+}
+
+func TestFileHashingCanBeEnabled(t *testing.T) {
+	withBaseEnv(t)
+	t.Setenv("FILE_HASHING_ENABLED", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.FileHashingEnabled {
+		t.Fatal("FILE_HASHING_ENABLED=true was not applied")
 	}
 }
 
@@ -476,6 +492,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"MAX_FILE_SIZE":                  "6GB",
 		"S3_BUCKET":                      "",
 		"COOKIE_SECURE":                  "sometimes",
+		"FILE_HASHING_ENABLED":           "sometimes",
 		"SWEEP_ORPHANS":                  "sometimes",
 		"PUBLIC_UPLOADS_ENABLED":         "sometimes",
 		"RETENTION_EXTEND_ON_DOWNLOAD":   "sometimes",
