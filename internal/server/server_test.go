@@ -701,7 +701,7 @@ func TestPublicPagesAndAdminSetup(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("home status = %d", status)
 	}
-	for _, needle := range []string{"Every file is permanently deleted after 7 days", "Storage", "Create user hash"} {
+	for _, needle := range []string{"Every file is permanently deleted after 7 days", "Drop files here", "Create user hash"} {
 		if !bytes.Contains([]byte(body), []byte(needle)) {
 			t.Errorf("home missing %q", needle)
 		}
@@ -2034,8 +2034,8 @@ func TestUnlimitedStorage(t *testing.T) {
 	}
 
 	status, body := getBody(t, env.client, env.http.URL+"/api/v1/status")
-	if status != http.StatusOK || !bytes.Contains([]byte(body), []byte(`"unlimited":true`)) {
-		t.Fatalf("status did not report unlimited storage: %d %s", status, body)
+	if status != http.StatusOK || !bytes.Contains([]byte(body), []byte(`"accepting_uploads":true`)) || bytes.Contains([]byte(body), []byte(`"storage"`)) {
+		t.Fatalf("status should accept uploads without exposing storage detail: %d %s", status, body)
 	}
 }
 

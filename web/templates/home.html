@@ -64,26 +64,6 @@
     <ul id="resume-list" class="resume-list"></ul>
 </section>
 
-{{if not .Status.Unlimited}}
-<fieldset class="storage-panel">
-    <legend>Storage</legend>
-    <p class="storage-numbers">
-        <strong id="storage-used">{{bytes .Status.Used}}</strong> used of <strong id="storage-limit">{{bytes .Status.Limit}}</strong>
-        <span class="muted">(<span id="storage-percent">{{pct .Status.UsedPercent}}</span>%)</span>
-    </p>
-    <progress id="storage-progress" class="storage-progress" max="100" value="{{pct .Status.UsedPercent}}">{{pct .Status.UsedPercent}}%</progress>
-    {{if .DonationURL}}
-    <p class="storage-donate">
-        Want to support development and increase this limit?
-        <a href="{{.DonationURL}}" target="_blank" rel="noopener noreferrer">Donate here</a>
-    </p>
-    {{end}}
-    <p class="muted" id="storage-detail">
-        <span id="storage-available">{{bytes .Status.Available}}</span> available<span id="storage-reserved">{{if gt .Status.Reserved 0}} · {{bytes .Status.Reserved}} in progress{{end}}</span>
-    </p>
-</fieldset>
-{{end}}
-
 <section class="history" aria-labelledby="history-title">
     <h2 id="history-title">Your uploads in this browser</h2>
     <p class="muted">This list lives only in this browser.</p>

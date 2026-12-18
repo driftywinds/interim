@@ -16,8 +16,9 @@ checksum columns are filled in lazily the same way. A failed read does not block
 the download and leaves the hashes empty so the next view retries.
 
 Set `MAX_STORAGE=0` (or `MAX_STORAGE=unlimited`) to disable the global cap. The
-per-file limit still applies, the API reports `storage.unlimited: true`, and the
-home page hides the storage panel and capacity warning.
+per-file limit still applies and `/api/v1/status` reports
+`accepting_uploads: true`. Public pages never show usage counts, reservations or
+a storage panel; admins see those on `/admin`.
 
 When a cap is set and committed storage plus reservations reaches `MAX_STORAGE`:
 

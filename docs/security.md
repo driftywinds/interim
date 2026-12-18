@@ -75,6 +75,9 @@
 - Access logs hash/remove file and upload IDs, and failed-login logs omit the
   attempted username. `/healthz` only reveals database/storage detail to a
   loopback caller.
+- Public `/api/v1/status` and the home page expose upload acceptance and static
+  limits only. File counts, used/reserved/available bytes, the storage cap and
+  used percentage are admin-only.
 - Startup orphan sweeping is opt-in (`SWEEP_ON_STARTUP=false` by default) and
   refuses to run when the database knows no objects under the prefix or when
   more than half of the listed objects are unknown. Use a dedicated bucket and
