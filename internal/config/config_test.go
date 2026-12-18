@@ -23,6 +23,8 @@ func withBaseEnv(t *testing.T) {
 	t.Setenv("MAX_FILE_SIZE", "5GB")
 	t.Setenv("RETENTION", "7d")
 	t.Setenv("RETENTION_MAX_LIFETIME", "")
+	t.Setenv("SWEEP_ORPHANS", "")
+	t.Setenv("SWEEP_ON_STARTUP", "")
 	t.Setenv("CONTACT_EMAIL", "")
 	t.Setenv("DONATION_URL", "")
 }
@@ -54,8 +56,8 @@ func TestLoad(t *testing.T) {
 	if cfg.UploadURLTTL != 30*time.Minute || cfg.UploadIntentTTL != 45*time.Minute {
 		t.Errorf("upload TTLs = %v / %v", cfg.UploadURLTTL, cfg.UploadIntentTTL)
 	}
-	if cfg.AdminIdleTimeout != 2*time.Hour || cfg.SweepOnStartup {
-		t.Errorf("session/sweep defaults = %v / %v", cfg.AdminIdleTimeout, cfg.SweepOnStartup)
+	if cfg.AdminIdleTimeout != 2*time.Hour || cfg.SweepOrphans || cfg.SweepOnStartup {
+		t.Errorf("session/sweep defaults = %v / %v / %v", cfg.AdminIdleTimeout, cfg.SweepOrphans, cfg.SweepOnStartup)
 	}
 	if cfg.MaxFileSize != MaxSinglePutSize {
 		t.Errorf("max file size = %d", cfg.MaxFileSize)
@@ -91,6 +93,18 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg.MultipartThreshold != 64<<20 || cfg.MultipartPartSize != 16<<20 || cfg.MultipartConcurrency != 3 || !cfg.MultipartSignPartLength {
 		t.Errorf("multipart defaults = %d / %d / %d / %v", cfg.MultipartThreshold, cfg.MultipartPartSize, cfg.MultipartConcurrency, cfg.MultipartSignPartLength)
+	}
+}
+
+func TestSweepOrphansCanBeEnabled(t *testing.T) {
+	withBaseEnv(t)
+	t.Setenv("SWEEP_ORPHANS", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SweepOrphans || cfg.SweepOnStartup {
+		t.Fatalf("sweep settings = runtime %v startup %v", cfg.SweepOrphans, cfg.SweepOnStartup)
 	}
 }
 
@@ -462,6 +476,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		"MAX_FILE_SIZE":                  "6GB",
 		"S3_BUCKET":                      "",
 		"COOKIE_SECURE":                  "sometimes",
+		"SWEEP_ORPHANS":                  "sometimes",
 		"PUBLIC_UPLOADS_ENABLED":         "sometimes",
 		"RETENTION_EXTEND_ON_DOWNLOAD":   "sometimes",
 		"MAX_FILES":                      "many",

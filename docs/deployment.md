@@ -27,12 +27,12 @@
   internal or otherwise exempt from that block.
 - Run one instance per SQLite database. The reservation and intent state
   machines rely on SQLite's single-writer behaviour.
-- Use a dedicated bucket and `S3_OBJECT_PREFIX`. The janitor treats objects
-  under that prefix as interim-owned and deletes ones with no matching file or
-  live intent. The startup sweep is disabled by default; runtime sweeps still
-  run after a 15-minute grace period and refuse to act if the database knows no
-  objects or most listed objects are unknown. Never share the prefix with
-  another instance, a test environment, or unrelated data.
+- Use a dedicated bucket and `S3_OBJECT_PREFIX`. Normal cleanup only touches
+  rows it owns. The deep orphan sweep is disabled by default (`SWEEP_ORPHANS`
+  and `SWEEP_ON_STARTUP` both false); enabling either is an assertion that the
+  prefix is dedicated, and only exact interim-generated `objects/` and
+  `uploads/` shapes are considered. Never share the prefix with another
+  instance, a test environment, or unrelated data.
 - Keep the bucket private. Do not enable public ACLs or public bucket policies.
 - The Docker example uses a read-only root filesystem, a writable `/data`
   volume, and a non-root user.

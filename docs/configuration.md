@@ -52,7 +52,8 @@ automatically for local runs, and Compose uses it via `env_file`. See
 | `DOWNLOAD_WORKER_ENABLED` | no | `false` | Use Cloudflare Worker download URLs instead of presigned S3 GETs. |
 | `DOWNLOAD_WORKER_URLS` | worker mode yes | — | Comma/space-separated HTTPS worker base URLs. The `/d/<token>` path is appended. |
 | `DOWNLOAD_WORKER_SECRET` | worker mode yes | — | At least 32 characters; must match the worker's `DOWNLOAD_TOKEN_SECRET`. Placeholder values are rejected. |
-| `SWEEP_ON_STARTUP` | no | `false` | Delete unknown objects under `S3_OBJECT_PREFIX` at startup. Leave false unless the prefix is dedicated to this database. |
+| `SWEEP_ORPHANS` | no | `false` | Enable the every-30-minute deep orphan sweep. Only exact interim-generated `objects/` and `uploads/` key shapes are considered. Set true only when the bucket/prefix is dedicated to this database; foreign or legacy shapes are left untouched. |
+| `SWEEP_ON_STARTUP` | no | `false` | Also run the deep orphan sweep at startup. Setting true is a dedicated-prefix opt-in and enables runtime sweeps too, even when `SWEEP_ORPHANS=false`. Leave false unless the prefix is dedicated to this database. |
 | `MAX_CONCURRENT_COMPLETIONS` | no | `8` | Upper bound on detached upload finalizations, 1–256. |
 
 ## Per-hash limits

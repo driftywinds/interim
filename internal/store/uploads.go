@@ -482,19 +482,19 @@ func (s *Store) KnownObjectKeys(ctx context.Context, now time.Time) (map[string]
 	return known, nil
 }
 
-func (s *Store) KnownMultipartUploadIDs(ctx context.Context) (map[string]struct{}, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT multipart_upload_id FROM upload_intents WHERE multipart_upload_id != ''")
+func (s *Store) KnownMultipartUploads(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT multipart_upload_id, object_key FROM upload_intents WHERE multipart_upload_id != ''")
 	if err != nil {
 		return nil, fmt.Errorf("list multipart upload ids: %w", err)
 	}
 	defer rows.Close()
-	known := make(map[string]struct{})
+	known := make(map[string]string)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, key string
+		if err := rows.Scan(&id, &key); err != nil {
 			return nil, fmt.Errorf("scan multipart upload id: %w", err)
 		}
-		known[id] = struct{}{}
+		known[id] = key
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate multipart upload ids: %w", err)

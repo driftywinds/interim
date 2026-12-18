@@ -92,10 +92,13 @@
 - Self-service user-hash creation is capped globally by `MAX_UNAPPROVED_KEYS`
   (default `1000`) in addition to per-IP limits; admin-created approved hashes
   do not consume the cap. The admin user-hash listing is paginated.
-- Startup orphan sweeping is opt-in (`SWEEP_ON_STARTUP=false` by default) and
-  refuses to run when the database knows no objects under the prefix or when
-  more than half of the listed objects are unknown. Use a dedicated bucket and
-  prefix; never share them with another instance or application.
+- Deep orphan sweeping is opt-in: `SWEEP_ORPHANS=false` and
+  `SWEEP_ON_STARTUP=false` by default. Either opt-in asserts a dedicated
+  bucket/prefix. Sweeps restrict themselves to exact interim-generated
+  `objects/` and `uploads/` key shapes, ignore foreign/legacy shapes, refuse
+  when listed known-owned objects are absent or more than half of the listed
+  owned keys are unknown, apply a runtime grace, and cap each pass. Never share
+  the prefix with another instance or application.
 - General request limiting uses per-IP token buckets in bounded, sharded
   in-memory maps with O(1) least-recently-used eviction. The public file page
   and metadata endpoint share 120 requests/minute per IP; delete attempts are

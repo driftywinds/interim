@@ -1036,28 +1036,52 @@ func TestMultipartRejectsOversizedProviderParts(t *testing.T) {
 
 func TestDeepSweepRefusesEmptyDatabase(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
-	env.fake.putObject("files/orphan-object", []byte("do not delete"), time.Now().Add(-time.Hour))
+	env.server.cfg.SweepOnStartup = true
+	env.fake.putObject("files/objects/"+strings.Repeat("a", 22), []byte("do not delete"), time.Now().Add(-time.Hour))
 	if _, err := env.server.deepSweep(context.Background(), true); err == nil {
 		t.Fatal("deep sweep should refuse when the database knows no objects")
 	}
-	if !env.fake.exists("files/orphan-object") {
+	if !env.fake.exists("files/objects/" + strings.Repeat("a", 22)) {
 		t.Fatal("deep sweep deleted an object despite the empty-database guard")
 	}
 }
 
 func TestDeepSweepAbortsUnknownMultipart(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 20)
-	id, err := env.fake.CreateMultipart(context.Background(), "files/uploads/orphan-multipart", "application/octet-stream", "")
+	env.server.cfg.SweepOnStartup = true
+	env.server.cfg.MultipartEnabled = true
+	env.server.cfg.MultipartThreshold = 1
+	env.server.cfg.MultipartPartSize = 3
+	foreignKey := "files/uploads/foreign-multipart-upload"
+	foreignID, err := env.fake.CreateMultipart(context.Background(), foreignKey, "application/octet-stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.fake.putPart(id, 1, []byte("orphan")) == "" {
+	if env.fake.putPart(foreignID, 1, []byte("foreign")) == "" {
+		t.Fatal("failed to stage foreign part")
+	}
+	unknownKey := "files/uploads/" + strings.Repeat("a", 16)
+	unknownID, err := env.fake.CreateMultipart(context.Background(), unknownKey, "application/octet-stream", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.fake.putPart(unknownID, 1, []byte("orphan")) == "" {
 		t.Fatal("failed to stage orphan part")
+	}
+	status, body, known := env.createIntent(t, "", "known-multipart.bin", 7, "application/octet-stream")
+	if status != http.StatusCreated {
+		t.Fatalf("create known multipart intent = %d: %s", status, body)
 	}
 	if _, err := env.server.deepSweep(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	if env.fake.multipartIDFor("files/uploads/orphan-multipart") != "" {
+	if env.fake.multipartIDFor(foreignKey) != foreignID {
+		t.Fatal("deep sweep aborted a foreign multipart key")
+	}
+	if env.fake.multipartIDFor(stagingKey(known.UploadID)) == "" {
+		t.Fatal("deep sweep aborted a known multipart upload")
+	}
+	if env.fake.multipartIDFor(unknownKey) != "" {
 		t.Fatal("deep sweep did not abort unknown multipart upload")
 	}
 }
@@ -2427,14 +2451,15 @@ func TestJanitorExpiresAbandonedUpload(t *testing.T) {
 func TestJanitorOrphanSweepAtStartup(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
 	env.server.cfg.SweepOnStartup = true
-	env.fake.putObject("files/orphan-object", []byte("orphan"), time.Now().Add(-time.Hour))
+	orphanKey := "files/objects/" + strings.Repeat("a", 22)
+	env.fake.putObject(orphanKey, []byte("orphan"), time.Now().Add(-time.Hour))
 	status, body, active := env.createIntent(t, "", "active.bin", 4, "")
 	if status != http.StatusCreated {
 		t.Fatalf("create intent status = %d: %s", status, body)
 	}
 	env.fake.putObject(stagingKey(active.UploadID), []byte("live"), time.Now())
 	env.server.StartupMaintenance(context.Background())
-	if env.fake.exists("files/orphan-object") {
+	if env.fake.exists(orphanKey) {
 		t.Fatal("startup sweep did not delete orphan object")
 	}
 	if !env.fake.exists(stagingKey(active.UploadID)) {
