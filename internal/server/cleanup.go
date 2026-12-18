@@ -3,7 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+
+	"github.com/driftywinds/interim/internal/objects"
 )
 
 const (
@@ -13,6 +16,7 @@ const (
 	terminalIntentRetention = 24 * time.Hour
 	janitorBatchSize        = 100
 	janitorBatchesPerPass   = 10
+	orphanSweepDeleteLimit  = 100
 )
 
 func (s *Server) cleanupExpiredUploadIntents(ctx context.Context) (int, error) {
@@ -177,43 +181,76 @@ func (s *Server) cleanupTerminalUploadIntents(ctx context.Context) (int64, error
 	return total, nil
 }
 
-// deepSweep is the safety net for objects that no longer have a live database
-// owner. At startup no browser upload can be in flight, so unknown objects are
-// deleted immediately. During runtime a grace period protects the tiny window
-// between an S3 PUT completing and the completion transaction committing.
+// deepSweep is an opt-in safety net for objects that no longer have a live
+// database owner. It only considers interim's exact generated key shapes below
+// objects/ and uploads/; foreign keys under a shared S3_OBJECT_PREFIX are left
+// alone. Startup and runtime passes require an explicit dedicated-prefix
+// opt-in (SWEEP_ON_STARTUP or SWEEP_ORPHANS). During runtime a grace period
+// protects the window between an S3 PUT completing and completion committing.
 func (s *Server) deepSweep(ctx context.Context, startup bool) (int, error) {
+	if startup {
+		if !s.cfg.SweepOnStartup {
+			return 0, nil
+		}
+	} else if !s.cfg.SweepOrphans && !s.cfg.SweepOnStartup {
+		return 0, nil
+	}
+
 	listCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	objectsList, err := s.objects.List(listCtx, s.cfg.S3.Prefix)
-	if err != nil {
-		return 0, err
+	var objectsList []objects.ObjectInfo
+	for _, prefix := range []string{s.cfg.S3.Prefix + "objects/", s.cfg.S3.Prefix + "uploads/"} {
+		listed, err := s.objects.List(listCtx, prefix)
+		if err != nil {
+			return 0, err
+		}
+		objectsList = append(objectsList, listed...)
 	}
 	known, err := s.store.KnownObjectKeys(ctx, s.now())
 	if err != nil {
 		return 0, err
 	}
-	// Refuse the catastrophic case outright: a fresh or restored-empty database
-	// must never reinterpret an entire bucket as garbage. The ratio guard also
-	// stops a partially restored database or a bucket shared with another
-	// instance from deleting most of the objects in one pass.
-	if len(objectsList) > 0 && len(known) == 0 {
-		return 0, errors.New("refusing orphan sweep: database knows no objects under the prefix")
+
+	skippedNonOwned := 0
+	listedKnown := 0
+	var unknown []objects.ObjectInfo
+	for _, object := range objectsList {
+		if !s.ownedObjectKey(object.Key) {
+			skippedNonOwned++
+			continue
+		}
+		if _, protected := known[object.Key]; protected {
+			listedKnown++
+			continue
+		}
+		unknown = append(unknown, object)
 	}
-	if len(known) > 0 && len(objectsList)-len(known) > len(known) {
-		return 0, errors.New("refusing orphan sweep: more than half of the listed objects are unknown")
+	// Refuse catastrophe using only owned keys actually present now. Counting
+	// known rows whose objects are already missing would dilute this ratio.
+	if len(unknown) > 0 {
+		if listedKnown == 0 {
+			return 0, errors.New("refusing orphan sweep: no listed owned object matches the database")
+		}
+		if len(unknown) > listedKnown {
+			return 0, errors.New("refusing orphan sweep: more than half of the listed owned objects are unknown")
+		}
 	}
 	now := s.now().UTC()
 	deleted := 0
+	attempted := 0
+	hitCap := false
 	var firstErr error
-	for _, object := range objectsList {
-		if _, protected := known[object.Key]; protected {
-			continue
-		}
+	for _, object := range unknown {
 		if !startup {
 			if object.LastModified.IsZero() || now.Sub(object.LastModified) < orphanObjectGrace {
 				continue
 			}
 		}
+		if attempted >= orphanSweepDeleteLimit {
+			hitCap = true
+			break
+		}
+		attempted++
 		deleteCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := s.objects.Delete(deleteCtx, object.Key)
 		cancel()
@@ -227,26 +264,48 @@ func (s *Server) deepSweep(ctx context.Context, startup bool) (int, error) {
 		s.logger.Warn("janitor deleted orphan object", "key", object.Key, "size", object.Size)
 		deleted++
 	}
+	if skippedNonOwned > 0 {
+		s.logger.Warn("janitor ignored non-owned object keys", "count", skippedNonOwned)
+	}
+	if hitCap {
+		s.logger.Warn("janitor reached orphan object sweep deletion cap", "cap", orphanSweepDeleteLimit)
+	}
 
-	uploads, listErr := s.objects.ListMultipartUploads(listCtx, s.cfg.S3.Prefix)
+	uploads, listErr := s.objects.ListMultipartUploads(listCtx, s.cfg.S3.Prefix+"uploads/")
 	if listErr != nil {
 		s.logger.Warn("janitor could not list multipart uploads", "error", listErr)
 		return deleted, firstErr
 	}
-	knownUploads, err := s.store.KnownMultipartUploadIDs(ctx)
+	knownUploads, err := s.store.KnownMultipartUploads(ctx)
 	if err != nil {
 		if firstErr == nil {
 			firstErr = err
 		}
 		return deleted, firstErr
 	}
+	skippedNonOwnedUploads := 0
+	skippedUploadKeyMismatch := 0
+	attemptedUploads := 0
+	hitUploadCap := false
 	for _, upload := range uploads {
-		if _, ok := knownUploads[upload.UploadID]; ok {
+		if !s.ownedMultipartUploadKey(upload.Key) {
+			skippedNonOwnedUploads++
+			continue
+		}
+		if knownKey, ok := knownUploads[upload.UploadID]; ok {
+			if knownKey != upload.Key {
+				skippedUploadKeyMismatch++
+			}
 			continue
 		}
 		if !startup && (upload.Initiated.IsZero() || now.Sub(upload.Initiated) < orphanObjectGrace) {
 			continue
 		}
+		if attemptedUploads >= orphanSweepDeleteLimit {
+			hitUploadCap = true
+			break
+		}
+		attemptedUploads++
 		abortCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := s.objects.AbortMultipart(abortCtx, upload.Key, upload.UploadID)
 		cancel()
@@ -259,7 +318,42 @@ func (s *Server) deepSweep(ctx context.Context, startup bool) (int, error) {
 		}
 		s.logger.Warn("janitor aborted orphan multipart upload", "key", upload.Key, "upload_id", s.logID(upload.UploadID))
 	}
+	if skippedNonOwnedUploads > 0 {
+		s.logger.Warn("janitor ignored non-owned multipart upload keys", "count", skippedNonOwnedUploads)
+	}
+	if skippedUploadKeyMismatch > 0 {
+		s.logger.Warn("janitor ignored multipart uploads whose known ID has a different key", "count", skippedUploadKeyMismatch)
+	}
+	if hitUploadCap {
+		s.logger.Warn("janitor reached orphan multipart sweep abort cap", "cap", orphanSweepDeleteLimit)
+	}
 	return deleted, firstErr
+}
+
+func isOwnedRandomToken(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) ownedObjectKey(key string) bool {
+	if rest, ok := strings.CutPrefix(key, s.cfg.S3.Prefix+"objects/"); ok {
+		return isOwnedRandomToken(rest, 22)
+	}
+	return s.ownedMultipartUploadKey(key)
+}
+
+func (s *Server) ownedMultipartUploadKey(key string) bool {
+	rest, ok := strings.CutPrefix(key, s.cfg.S3.Prefix+"uploads/")
+	return ok && isOwnedRandomToken(rest, 16)
 }
 
 func (s *Server) cleanupExpiredFiles(ctx context.Context) (int, error) {

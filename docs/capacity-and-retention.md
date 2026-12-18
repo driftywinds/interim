@@ -190,17 +190,32 @@ Abandoned or failed uploads are cleaned by a janitor:
 
 - fast pass every minute: expired pending intents, expired files, expired and
   idle sessions, expired reservations, terminal intent rows older than 24 hours;
-- security pass every 30 minutes: list the configured S3 prefix, delete objects
-  with no matching file row or live pending intent, and abort provider
-  multipart uploads whose upload ID is not in `upload_intents`;
-- the startup pass is opt-in (`SWEEP_ON_STARTUP=true`). Leave it off unless the
-  bucket/prefix is dedicated to this database, because a restored-old or fresh
-  database would otherwise treat live objects as orphans;
-- both startup and runtime sweeps refuse to delete anything when the database
-  knows no objects under the prefix, or when more than half of the listed objects
-  are unknown;
-- during runtime, unknown objects get a 15-minute grace period to avoid racing a
-  just-completed PUT;
+- deep orphan sweeps are opt-in, because a shared or misconfigured prefix must
+  never be treated as owned. `SWEEP_ORPHANS=true` enables the every-30-minute
+  runtime pass, and `SWEEP_ON_STARTUP=true` adds a startup pass (it also enables
+  the runtime pass). Leave both off unless the bucket and prefix are dedicated
+  to this database;
+- only exact generated key shapes are candidates:
+  `<S3_OBJECT_PREFIX>/objects/<22-character base64url token>` and
+  `<S3_OBJECT_PREFIX>/uploads/<16-character base64url upload ID>`. Foreign keys,
+  other path shapes and legacy/unrecognized keys are ignored and logged only as
+  skipped counts. A shared prefix is never assumed owned merely because it is
+  configured;
+- both passes calculate the ratio from owned keys actually listed and matched to
+  known DB object keys. They refuse when no listed owned object matches, or when
+  known rows exist but their objects are absent and more than half of the listed
+  owned keys are unknown;
+- during runtime, unknown objects and multipart uploads get a 15-minute grace
+  period to avoid racing a just-completed PUT or initiation;
+- a pass deletes at most 100 objects and attempts at most 100 unknown multipart
+  aborts. Reaching the cap is logged and the next pass continues;
+- unknown multipart cleanup lists only `<prefix>/uploads/` and requires an
+  exact 16-character generated key. An upload ID present in `upload_intents`
+  protects only its recorded object key; mismatched keys and non-owned shapes
+  are ignored;
+- each deletion/abort is logged, and skipped foreign keys or capped passes log a
+  summary count. There is no dry-run switch; keeping the opt-ins false disables
+  deep sweeps without changing normal cleanup;
 - browser cancellation calls the abort endpoint, which deletes the object and
   releases the reservation immediately;
 - if completion reports an oversized or empty object, the object is deleted and

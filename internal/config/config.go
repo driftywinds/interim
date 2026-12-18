@@ -78,6 +78,7 @@ type Config struct {
 	MaxConcurrentCompletions   int
 
 	PublicUploadsEnabled bool
+	SweepOrphans         bool
 	SweepOnStartup       bool
 
 	DownloadWorkerEnabled bool
@@ -187,6 +188,10 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	maxConcurrentCompletions, err := parseIntLimit("MAX_CONCURRENT_COMPLETIONS", 8, 1, 256)
+	if err != nil {
+		return Config{}, err
+	}
+	sweepOrphans, err := parseBool("SWEEP_ORPHANS", false)
 	if err != nil {
 		return Config{}, err
 	}
@@ -382,6 +387,7 @@ func Load() (Config, error) {
 		MultipartSignPartLength:    multipartSignPartLength,
 		MaxConcurrentCompletions:   maxConcurrentCompletions,
 		PublicUploadsEnabled:       publicUploadsEnabled,
+		SweepOrphans:               sweepOrphans,
 		SweepOnStartup:             sweepOnStartup,
 		DownloadWorkerEnabled:      downloadWorkerEnabled,
 		DownloadWorkerURLs:         downloadWorkerURLs,
