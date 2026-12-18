@@ -31,6 +31,11 @@ const (
 	stagingHoldMargin  = 2 * time.Minute
 )
 
+// completionStorageCallTimeout bounds one provider call inside the detached
+// completion operation. The overall completion context remains 30 minutes so
+// clients can retry across a series of slow-but-progressing calls.
+var completionStorageCallTimeout = 45 * time.Second
+
 // stagingHoldUntil keeps the reservation and known-object entry alive for as
 // long as a completed/aborted single-PUT presigned URL can still recreate the
 // staging key. Multipart part URLs are invalidated by abort/completion, so they
@@ -362,6 +367,30 @@ func providerPartsWithinDeclaredBounds(intent store.UploadIntent, provider []obj
 	return true
 }
 
+func (s *Server) headForCompletion(ctx context.Context, key string) (objects.ObjectInfo, error) {
+	callCtx, cancel := context.WithTimeout(ctx, completionStorageCallTimeout)
+	defer cancel()
+	return s.objects.Head(callCtx, key)
+}
+
+func (s *Server) listPartsForCompletion(ctx context.Context, key, uploadID string) ([]objects.MultipartPartInfo, error) {
+	callCtx, cancel := context.WithTimeout(ctx, completionStorageCallTimeout)
+	defer cancel()
+	return s.objects.ListParts(callCtx, key, uploadID)
+}
+
+func (s *Server) completeMultipartForCompletion(ctx context.Context, key, uploadID string, parts []objects.MultipartPart) error {
+	callCtx, cancel := context.WithTimeout(ctx, completionStorageCallTimeout)
+	defer cancel()
+	return s.objects.CompleteMultipart(callCtx, key, uploadID, parts)
+}
+
+func (s *Server) copyForCompletion(ctx context.Context, srcKey, dstKey, contentType, contentDisposition, sourceETag string) error {
+	callCtx, cancel := context.WithTimeout(ctx, completionStorageCallTimeout)
+	defer cancel()
+	return s.objects.Copy(callCtx, srcKey, dstKey, contentType, contentDisposition, sourceETag)
+}
+
 func (s *Server) multipartPartSize(size int64) int64 {
 	partSize := s.cfg.MultipartPartSize
 	if partSize <= 0 {
@@ -480,11 +509,11 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 				ETag:       part.ETag,
 			})
 		}
-		if _, err := s.objects.Head(r.Context(), intent.ObjectKey); errors.Is(err, objects.ErrNotFound) {
-			providerParts, listErr := s.objects.ListParts(r.Context(), intent.ObjectKey, intent.MultipartUploadID)
+		if _, err := s.headForCompletion(r.Context(), intent.ObjectKey); errors.Is(err, objects.ErrNotFound) {
+			providerParts, listErr := s.listPartsForCompletion(r.Context(), intent.ObjectKey, intent.MultipartUploadID)
 			if listErr != nil {
 				if errors.Is(listErr, objects.ErrNoSuchUpload) {
-					if _, headErr := s.objects.Head(r.Context(), intent.ObjectKey); headErr == nil {
+					if _, headErr := s.headForCompletion(r.Context(), intent.ObjectKey); headErr == nil {
 						// Another completion won the race.
 					} else {
 						s.logger.Error("list multipart parts", "upload_id", s.logID(intent.ID), "error", listErr)
@@ -501,10 +530,10 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 				s.writeAPIError(w, r, http.StatusRequestEntityTooLarge, "part_size_mismatch", "A multipart part does not match its declared size.")
 				return
 			}
-			if err := s.objects.CompleteMultipart(r.Context(), intent.ObjectKey, intent.MultipartUploadID, completedParts); err != nil {
+			if err := s.completeMultipartForCompletion(r.Context(), intent.ObjectKey, intent.MultipartUploadID, completedParts); err != nil {
 				// A retry can race a completion that already succeeded. If the
 				// staging object now exists, continue with the common checks.
-				if _, headErr := s.objects.Head(r.Context(), intent.ObjectKey); headErr != nil {
+				if _, headErr := s.headForCompletion(r.Context(), intent.ObjectKey); headErr != nil {
 					s.logger.Error("complete multipart upload", "upload_id", s.logID(intent.ID), "error", err)
 					s.writeAPIError(w, r, http.StatusBadGateway, "storage_error", "Could not complete the multipart upload. Retry completion.")
 					return
@@ -517,7 +546,7 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	info, err := s.objects.Head(r.Context(), intent.ObjectKey)
+	info, err := s.headForCompletion(r.Context(), intent.ObjectKey)
 	if err != nil {
 		if errors.Is(err, objects.ErrNotFound) {
 			s.writeAPIError(w, r, http.StatusConflict, "upload_missing", "The object has not reached storage yet. Retry completion after the PUT finishes.")
@@ -557,7 +586,7 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 			s.writeAPIError(w, r, http.StatusInternalServerError, "internal_error", "Could not finalize the uploaded file.")
 			return
 		}
-		if err := s.objects.Copy(
+		if err := s.copyForCompletion(
 			r.Context(),
 			intent.ObjectKey,
 			liveKey,

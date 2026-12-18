@@ -47,6 +47,11 @@
 - Completion detaches from the request context and clears the per-response write
   deadline, with a 30-minute background deadline. A proxy can still time out
   before the response arrives; completion is idempotent, so retrying it is safe.
+  Each provider `HeadObject`, `ListParts`, `CopyObject` or
+  `CompleteMultipartUpload` call inside completion has its own 45-second
+  timeout. A timed-out call returns `502 storage_error`, frees the completion
+  slot and leaves the intent pending with its upload token and reservation so
+  completion can be retried.
   Graceful shutdown waits up to two minutes; Compose uses a 150s stop grace.
 - HTML references static assets with a content hash (`app.js?v=...`). A new
   build gets new asset URLs, so Cloudflare/browser caches cannot serve an old

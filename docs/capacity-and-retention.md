@@ -146,6 +146,14 @@ the janitor removes leftovers.
 A single PUT needs temporary space for both the staging object and the live copy;
 keep that 2× requirement in mind when running close to `MAX_STORAGE`.
 
+Completion runs under a 30-minute overall deadline detached from the client
+request, but each provider `HeadObject`, `ListParts`, `CopyObject` or
+`CompleteMultipartUpload` call is bounded to 45 seconds. If a call times out,
+the response is retryable `502 storage_error`; the completion slot is freed,
+the intent claim is released, and the pending intent keeps its upload token,
+reservation and objects for a safe retry. The overall deadline still bounds a
+series of slow calls.
+
 For a single PUT, the presigned URL never names the live key, so a client cannot
 overwrite a committed file even while the PUT URL is still valid. For multipart,
 the random staging key becomes the live key, but completion invalidates the
