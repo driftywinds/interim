@@ -64,7 +64,7 @@ type FilePageView struct {
 	NeverExpires      bool
 	FileRetentionRule string
 	Views             int64
-	Downloads         int64
+	LinkRequests      int64
 	PageURL           string
 	IsExpired         bool
 }

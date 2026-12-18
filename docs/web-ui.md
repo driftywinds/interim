@@ -55,12 +55,19 @@ The expiry tip uses the file's stored retention rule, including the per-file
 snapshot. It reads, for example, “Tip This file is removed automatically 10 days
 after the last download.” Files that never expire omit the tip.
 
-Each file page shows a view counter and a download counter. A view is counted
-when the page is opened for a live (non-expired) file. A download is counted
-when the server issues a download link, which is the last point the app can
-observe before the browser fetches the file directly. Both counters also appear
-in the admin file table and in the public file metadata response. Counts are
-per-request, so refreshes and repeat downloads each add one.
+Each file page shows a page-view counter and a link-request counter. A view is
+counted only when a live page is loaded as a browser navigation (the browser
+sends `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`); crawler,
+unfurl and prefetch GETs do not increment it. A link request is counted whenever
+the server issues a download link, whether from the page or the API. It is the
+last point interim can observe before direct storage fetch, so it does not mean
+the bytes were downloaded. The admin table labels these **Page views** and
+**Link requests**. Public file metadata returns `views` and `link_requests`;
+`downloads` is a deprecated alias of `link_requests`. Counts are per request, so
+refreshes and repeat link requests each add one.
+
+File pages carry `X-Robots-Tag: noindex, nofollow` and the matching robots meta
+tag, and `robots.txt` disallows `/f/`; file links are not meant to be indexed.
 
 The UI is deliberately minimal: system sans-serif, no webfonts, no logo image,
 native controls, automatic light/dark mode, and monospace filenames.

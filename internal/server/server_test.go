@@ -1519,9 +1519,22 @@ func TestFileViewAndDownloadCounters(t *testing.T) {
 	if file.Views != 0 || file.Downloads != 0 {
 		t.Fatalf("new file counters = %d / %d", file.Views, file.Downloads)
 	}
+	status, crawlerBody := getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	if status != http.StatusOK {
+		t.Fatalf("non-navigation file page status = %d", status)
+	}
+	if file, err = env.store.FileByID(context.Background(), result.ID); err != nil {
+		t.Fatal(err)
+	}
+	if file.Views != 0 {
+		t.Fatalf("non-navigation GET incremented views to %d", file.Views)
+	}
+	if !bytes.Contains([]byte(crawlerBody), []byte("0 views")) {
+		t.Fatal("non-navigation page did not show zero views")
+	}
 
 	for i := 0; i < 2; i++ {
-		status, body := getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+		status, body := getBrowserPage(t, env.client, env.http.URL+"/f/"+result.ID)
 		if status != http.StatusOK {
 			t.Fatalf("file page status = %d", status)
 		}
@@ -1560,13 +1573,13 @@ func TestFileViewAndDownloadCounters(t *testing.T) {
 	}
 
 	status, metadata := getBody(t, env.client, env.http.URL+"/api/v1/files/"+result.ID)
-	if status != http.StatusOK || !bytes.Contains([]byte(metadata), []byte(`"views":2`)) || !bytes.Contains([]byte(metadata), []byte(`"downloads":3`)) {
+	if status != http.StatusOK || !bytes.Contains([]byte(metadata), []byte(`"views":2`)) || !bytes.Contains([]byte(metadata), []byte(`"downloads":3`)) || !bytes.Contains([]byte(metadata), []byte(`"link_requests":3`)) {
 		t.Fatalf("metadata counters = %d: %s", status, metadata)
 	}
 
 	// An expired page must not count as a view.
 	env.server.now = func() time.Time { return time.Now().Add(30 * 24 * time.Hour) }
-	status, _ = getBody(t, env.client, env.http.URL+"/f/"+result.ID)
+	status, _ = getBrowserPage(t, env.client, env.http.URL+"/f/"+result.ID)
 	if status != http.StatusGone {
 		t.Fatalf("expired page status = %d", status)
 	}
