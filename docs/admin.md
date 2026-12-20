@@ -14,6 +14,9 @@ requires the one-time `SETUP_TOKEN` (or `DATA_DIR/setup_token`). The admin can:
 - approve/unapprove uploads and revoke/restore authentication without exposing
   the raw hash.
 
+If the requested file page no longer exists, the dashboard shows the last
+available page for the current search.
+
 Per-hash limits inherit the current instance `MAX_FILE_SIZE` and `RETENTION` by
 default. New self-service hashes and admin-created hashes with blank limit
 fields store that inheritance marker, so later instance changes apply to their

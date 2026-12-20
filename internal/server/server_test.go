@@ -2138,6 +2138,26 @@ func TestAdminPasswordChangeRevokesSessions(t *testing.T) {
 	}
 }
 
+func TestAdminStaleFilePage(t *testing.T) {
+	env := newTestEnv(t, 20<<20, 5<<20)
+	env.setupAdmin(t)
+	_, userHash := env.createKey(t)
+	for _, name := range []string{"match.txt", "other.txt"} {
+		if result := env.upload(t, userHash, name, []byte("sample")); result.Status != http.StatusCreated {
+			t.Fatalf("upload status = %d", result.Status)
+		}
+	}
+	for _, query := range []string{"match", "missing", ""} {
+		status, body := getBody(t, env.client, env.http.URL+"/admin?page=2&q="+query)
+		if status != http.StatusOK || strings.Contains(body, `aria-label="File pages"`) ||
+			strings.Contains(body, "match.txt") != (query != "missing") ||
+			strings.Contains(body, "other.txt") != (query == "") ||
+			strings.Contains(body, "No files found.") != (query == "missing") {
+			t.Errorf("incorrect admin file page for query %q, status=%d", query, status)
+		}
+	}
+}
+
 func TestAdminFileDelete(t *testing.T) {
 	env := newTestEnv(t, 20<<20, 5<<20)
 	env.setupAdmin(t)
