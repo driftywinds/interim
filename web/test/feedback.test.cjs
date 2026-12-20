@@ -17,3 +17,18 @@ test("capacity polling uses one warning and preserves selection errors", async (
     }
     assert.equal(home({accepting: false}).get("upload-error").hidden, true);
 });
+
+test("mixed selections report every rejected file and start the rest", () => {
+    const {get, requests} = home();
+    get("file-input").files = [
+        {name: "empty", size: 0}, {name: "valid", size: 100}, {name: "large", size: 101}
+    ];
+    get("upload-button").click();
+    assert.match(get("upload-error").textContent, /"empty" is empty/);
+    assert.match(get("upload-error").textContent, /"large" is larger/);
+    const uploads = requests.filter(r => r.url === "/api/v1/uploads");
+    assert.deepEqual(uploads.map(r => JSON.parse(r.options.body).name), ["valid"]);
+    get("file-input").files = [{name: "another", size: 1}];
+    get("upload-button").click();
+    assert.equal(get("upload-error").hidden, true);
+});

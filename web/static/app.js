@@ -720,14 +720,15 @@
                 showGate("Enter your approved user hash before uploading.");
                 return;
             }
+            const rejected = [];
             let added = 0;
             for (const file of files) {
                 if (file.size === 0) {
-                    showError("\"" + file.name + "\" is empty.");
+                    rejected.push("\"" + file.name + "\" is empty.");
                     continue;
                 }
                 if (maxFileSize > 0 && file.size > maxFileSize) {
-                    showError("\"" + file.name + "\" is larger than the " + formatBytes(maxFileSize) + " per-file limit.");
+                    rejected.push("\"" + file.name + "\" is larger than the " + formatBytes(maxFileSize) + " per-file limit.");
                     continue;
                 }
                 const session = findMultipartSession(file);
@@ -758,6 +759,7 @@
                 addTaskRow(task);
                 added++;
             }
+            if (rejected.length) showError(rejected.join(" "));
             if (added > 0 && queue) queue.hidden = false;
             if (added > 0) {
                 renderResumeSessions();
