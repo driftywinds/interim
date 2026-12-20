@@ -431,7 +431,11 @@ func fileLimitInput(limit int64) string {
 	if limit <= 0 {
 		return "0"
 	}
-	return units.FormatBytes(limit)
+	label := units.FormatBytes(limit)
+	if parsed, err := units.ParseBytes(label); err == nil && parsed == limit {
+		return label
+	}
+	return strconv.FormatInt(limit, 10)
 }
 
 func fileLimitOverrideInput(limit int64) string {

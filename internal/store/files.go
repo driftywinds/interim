@@ -403,6 +403,10 @@ func (s *Store) ListFilesAdmin(ctx context.Context, filter FileFilter) ([]AdminF
 	).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count admin files: %w", err)
 	}
+	// Match the page shown by the admin handler when the result set shrinks.
+	if total > 0 && int64(filter.Offset) >= total {
+		filter.Offset = (int(total) - 1) / filter.Limit * filter.Limit
+	}
 
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+fileColumns+`, COALESCE(k.key_prefix, ''), COALESCE(k.name, '')

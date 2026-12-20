@@ -4,6 +4,10 @@ All runtime configuration is read from the environment. `.env` is loaded
 automatically for local runs, and Compose uses it via `env_file`. See
 [.env.example](../.env.example) for commented defaults.
 
+Sizes use binary units. Decimal values such as `1.5GB` must resolve to a
+whole number of bytes below 8 EiB. Individual settings may have lower limits
+or allow `0` to disable a cap.
+
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `PUBLIC_BASE_URL` | yes | — | Public origin used in links and API examples. No trailing slash or path prefix. |

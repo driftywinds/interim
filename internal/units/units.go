@@ -4,15 +4,14 @@ package units
 import (
 	"errors"
 	"fmt"
-	"math"
+	"math/big"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
 var sizePattern = regexp.MustCompile(`(?i)^\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgtp]?i?b?)\s*$`)
 
-var multipliers = map[string]float64{
+var multipliers = map[string]int64{
 	"":    1,
 	"b":   1,
 	"k":   1 << 10,
@@ -40,23 +39,23 @@ func ParseBytes(value string) (int64, error) {
 		return 0, fmt.Errorf("invalid size %q (examples: 500MB, 20GB, 1.5TB)", value)
 	}
 
-	number, err := strconv.ParseFloat(match[1], 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid size %q: %w", value, err)
+	number, ok := new(big.Rat).SetString(match[1])
+	if !ok {
+		return 0, fmt.Errorf("invalid size %q", value)
 	}
 	multiplier, ok := multipliers[strings.ToLower(match[2])]
 	if !ok {
 		return 0, fmt.Errorf("unsupported size unit %q", match[2])
 	}
 
-	bytes := number * multiplier
-	if bytes < 1 || bytes > math.MaxInt64 {
-		return 0, errors.New("size must be between 1 byte and 8 EiB")
-	}
-	if math.Abs(bytes-math.Round(bytes)) > 0.000001 {
+	bytes := number.Mul(number, new(big.Rat).SetInt64(multiplier))
+	if !bytes.IsInt() {
 		return 0, fmt.Errorf("size %q does not resolve to a whole number of bytes", value)
 	}
-	return int64(math.Round(bytes)), nil
+	if bytes.Sign() <= 0 || !bytes.Num().IsInt64() {
+		return 0, errors.New("size must be at least 1 byte and less than 8 EiB")
+	}
+	return bytes.Num().Int64(), nil
 }
 
 // FormatBytes returns a compact binary-unit representation, for example
