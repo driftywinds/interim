@@ -4,12 +4,13 @@ Thanks for considering a change. Keep pull requests focused and small.
 
 ## Development
 
-Requirements: Go 1.27+, Node.js 22+ (worker only), and optionally Docker.
+Requirements: Go 1.27+, Node.js 22+ (browser and Worker tests), and optionally Docker.
 
 ```sh
 go test ./...
 go vet ./...
 go build ./...
+npm --prefix web test
 ```
 
 Worker:
@@ -47,7 +48,7 @@ date.
   (`driftywinds/interim-docs`) for any user-visible or operator-visible change.
   Say so when a change is not user-visible.
 - CI must be green before merge: the `test` job runs formatting, Go tests, vet,
-  and build; the `worker` job runs the Worker syntax check and unit tests. Do
+  and build; the `worker` job checks Worker syntax and tests both the Worker and UI. Do
   not merge with failing, pending, or skipped required checks.
 
 ## Rules

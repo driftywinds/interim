@@ -69,6 +69,7 @@ container is running.
 ```sh
 go test ./...
 go vet ./...
+npm --prefix web test
 gofmt -l .
 go run ./cmd/interim
 ```
