@@ -30,3 +30,31 @@ for (const restore of [false, true]) {
         });
     }
 }
+
+for (const [name, result, keep] of [
+    ["offline", () => Promise.reject(new Error("offline")), true],
+    ["rate limited", () => response(429), true],
+    ["server error", () => response(500), true],
+    ["malformed", () => response(200, {}), true],
+    ["invalid", () => response(401), false],
+    ["unapproved", () => response(200, {approved: false}), false]
+]) {
+    test("saved hash validation stays locked when " + name, async () => {
+        const {get, storage} = home({
+            restricted: true,
+            storage: new Map([[key, saved]]),
+            fetch: url => url === "/api/v1/keys/me" ? result() : undefined
+        });
+        await flush();
+        assert.equal(get("upload-button").disabled, true);
+        assert.equal(get("upload-gate").hidden, false);
+        assert.equal(get("upload-hash-error").hidden, false);
+        assert.equal(storage.get(key), keep ? saved : undefined);
+        assert.equal(get("upload-auth-status").hidden, !keep);
+        if (keep) {
+            assert.doesNotMatch(get("upload-auth-label").textContent, /unlocked/i);
+            get("forget-upload-hash").click();
+            assert.equal(storage.has(key), false);
+        }
+    });
+}

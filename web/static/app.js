@@ -330,6 +330,7 @@
         const gateError = $("#upload-hash-error");
         const gateButton = $("#save-upload-hash");
         const authStatus = $("#upload-auth-status");
+        const authLabel = $("#upload-auth-label");
         const authPrefix = $("#upload-auth-prefix");
         const forgetButton = $("#forget-upload-hash");
         const resumeSection = $("#resume-uploads");
@@ -401,17 +402,23 @@
                 (maxFileSize ? "up to " + formatBytes(maxFileSize) + " per file" : "no per-file limit");
         }
 
-        function showGate(message) {
+        function showGate(message, keepSaved = false) {
             if (!restricted) return;
-            clearSavedHash();
+            if (keepSaved) {
+                uploadKey = null;
+                if (authLabel) authLabel.textContent = "Saved user hash (unverified)";
+            } else {
+                clearSavedHash();
+            }
             setFileLimit(defaultMaxFileSize);
             if (gate) gate.hidden = false;
-            if (authStatus) authStatus.hidden = true;
+            if (authStatus) authStatus.hidden = !keepSaved;
             showGateError(message || "");
             updateUploadAvailability();
         }
 
         function showUnlocked(prefix) {
+            if (authLabel) authLabel.textContent = "Uploads unlocked for user hash";
             if (gate) gate.hidden = true;
             if (authStatus) authStatus.hidden = false;
             if (authPrefix) {
@@ -432,14 +439,18 @@
             }
             const body = await response.json().catch(() => null);
             if (!response.ok) {
-                const message = body && body.error && body.error.message
-                    ? body.error.message
-                    : "The user hash is invalid or revoked.";
-                throw new Error(message);
+                const rejected = response.status === 401 || response.status === 403;
+                const fallback = rejected ? "The user hash is invalid or revoked." : "Could not verify the user hash. Try again later.";
+                const error = new Error(body?.error?.message || fallback);
+                error.rejected = rejected;
+                throw error;
             }
-            if (!body || !body.approved) {
-                throw new Error("This user hash is valid but is not approved for uploads.");
+            if (body?.approved === false) {
+                const error = new Error("This user hash is valid but is not approved for uploads.");
+                error.rejected = true;
+                throw error;
             }
+            if (body?.approved !== true) throw new Error("Could not verify the user hash. Try again later.");
             return body;
         }
 
@@ -468,7 +479,7 @@
                 const info = await validateHash(saved.hash);
                 unlockWithHash(saved.hash, info, saved.prefix);
             } catch (err) {
-                showGate(err.message || "The saved user hash could not be verified.");
+                showGate(err.message || "The saved user hash could not be verified.", !err.rejected);
             }
         }
 
