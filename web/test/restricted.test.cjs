@@ -58,3 +58,38 @@ for (const [name, result, keep] of [
         }
     });
 }
+
+function pendingRestore() {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const page = home({
+        restricted: true,
+        storage: new Map([[key, saved]]),
+        fetch: url => url === "/api/v1/keys/me" ? pending : undefined
+    });
+    return {...page, resolve};
+}
+
+test("saved hash is only shown as unlocked after verification", async () => {
+    const {get, resolve} = pendingRestore();
+    assert.match(get("upload-auth-label").textContent, /checking/i);
+    assert.equal(get("upload-button").disabled, true);
+    resolve(response(200, {approved: true}));
+    await flush();
+    assert.match(get("upload-auth-label").textContent, /unlocked/i);
+    assert.equal(get("upload-button").disabled, false);
+});
+
+for (const status of [200, 401, 503]) {
+    test("forget ignores delayed validation status " + status, async () => {
+        const {get, storage, resolve} = pendingRestore();
+        get("forget-upload-hash").click();
+        resolve(response(status, {approved: true}));
+        await flush();
+        assert.equal(storage.has(key), false);
+        assert.equal(get("upload-button").disabled, true);
+        assert.equal(get("upload-auth-status").hidden, true);
+        assert.equal(get("upload-gate").hidden, false);
+        assert.equal(get("upload-hash-error").hidden, true);
+    });
+}
