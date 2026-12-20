@@ -313,7 +313,8 @@
         const statusURL = app.getAttribute("data-status-url");
         const uploadURL = app.getAttribute("data-upload-url");
         const keyInfoURL = app.getAttribute("data-key-info-url");
-        const maxFileSize = Number(app.getAttribute("data-max-file-size")) || 0;
+        const defaultMaxFileSize = Number(app.getAttribute("data-max-file-size")) || 0;
+        const fileHint = $("#file-hint");
         const restricted = app.getAttribute("data-public-uploads") === "false";
         const input = $("#file-input");
         const dropZone = $("#drop-zone");
@@ -336,6 +337,7 @@
 
         let accepting = app.getAttribute("data-accepting") === "true";
         let uploadKey = null;
+        let maxFileSize = defaultMaxFileSize;
         let localUploads = readUploads();
         let tasks = [];
         let active = 0;
@@ -393,9 +395,16 @@
             if (dropZone) dropZone.classList.toggle("disabled", !ready);
         }
 
+        function setFileLimit(limit) {
+            maxFileSize = Number.isFinite(limit) && limit >= 0 ? limit : defaultMaxFileSize;
+            if (fileHint) fileHint.textContent = "Drop files here · " +
+                (maxFileSize ? "up to " + formatBytes(maxFileSize) + " per file" : "no per-file limit");
+        }
+
         function showGate(message) {
             if (!restricted) return;
             clearSavedHash();
+            setFileLimit(defaultMaxFileSize);
             if (gate) gate.hidden = false;
             if (authStatus) authStatus.hidden = true;
             showGateError(message || "");
@@ -434,9 +443,11 @@
             return body;
         }
 
-        function unlockWithHash(hash, prefix, persist) {
+        function unlockWithHash(hash, info, savedPrefix) {
             uploadKey = hash;
-            if (persist) saveHash(hash, prefix);
+            const prefix = info.key_prefix || savedPrefix || "";
+            saveHash(hash, prefix);
+            setFileLimit(info.max_file_size_bytes);
             showUnlocked(prefix);
             showGateError("");
             if (gateInput) gateInput.value = "";
@@ -455,7 +466,7 @@
             if (authPrefix) authPrefix.textContent = (saved.prefix || "saved") + "…";
             try {
                 const info = await validateHash(saved.hash);
-                unlockWithHash(saved.hash, info.key_prefix || saved.prefix || "", true);
+                unlockWithHash(saved.hash, info, saved.prefix);
             } catch (err) {
                 showGate(err.message || "The saved user hash could not be verified.");
             }
@@ -1343,7 +1354,7 @@
                 showGateError("");
                 try {
                     const info = await validateHash(hash);
-                    unlockWithHash(hash, info.key_prefix || "", true);
+                    unlockWithHash(hash, info);
                     toast("Uploads unlocked");
                 } catch (err) {
                     showGateError(err.message || "Could not verify that user hash.");
