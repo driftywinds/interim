@@ -1,0 +1,41 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {home, flush, response} = require("./home.cjs");
+
+const sessionsKey = "interim.multipart.v1";
+
+function interrupted(id) {
+    return {
+        id, name: id + ".txt", size: 10, partSize: 10, partCount: 1,
+        uploadToken: "upload-" + id, deleteToken: "delete-" + id,
+        statusURL: "/" + id + "/status", partsURL: "/" + id + "/parts",
+        completeURL: "/" + id + "/complete", abortURL: "/" + id + "/abort"
+    };
+}
+
+function resume(ids, fetch) {
+    const sessions = ids.map(interrupted);
+    const storage = new Map([[sessionsKey, JSON.stringify(sessions)]]);
+    const page = home({restricted: false, storage, fetch});
+    page.get("file-input").files = sessions.map(({name, size}) => ({
+        name, size, slice: () => ({})
+    }));
+    page.get("upload-button").click();
+    return page;
+}
+
+test("canceling a resume ignores late status and leaves the saved session removed", async () => {
+    let resolveStatus;
+    const {get, storage, requests} = resume(["a"], url => {
+        if (url === "/a/status") return new Promise(resolve => { resolveStatus = resolve; });
+        if (url === "/a/abort") return response(204);
+    });
+    get("cancel-button").click();
+    const row = get("upload-queue").children[0];
+    assert.equal(row.children[2].children[0].textContent, "Canceled");
+    resolveStatus(response(200, {state: "pending", mode: "multipart"}));
+    await flush();
+    assert.deepEqual(JSON.parse(storage.get(sessionsKey)), []);
+    assert.deepEqual(requests.filter(r => r.url.startsWith("/a/")).map(r => r.url),
+        ["/a/status", "/a/abort"]);
+});

@@ -86,3 +86,8 @@ native controls, automatic light/dark mode, and monospace filenames.
 
 See [Admin](admin.md) for generating and approving user hashes, and
 [API](api.md) for the same flow from scripts.
+
+## Upload queue
+
+Canceling while the browser checks an interrupted upload removes the saved
+session. A late status response cannot restart the transfer.

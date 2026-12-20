@@ -1157,6 +1157,7 @@
                 cache: "no-store"
             });
             const body = await response.json().catch(() => null);
+            if (task.status === "canceled") return;
             if (!response.ok || !body) {
                 if ([401, 403, 404, 410].includes(response.status)) {
                     removeMultipartSession(session.id);
@@ -1308,6 +1309,8 @@
                 return;
             }
             task.status = "canceled";
+            updateTask(task, "Canceled", 0, true);
+            if (task.el) task.el.cancel.hidden = true;
             if (task.xhrs && task.xhrs.size > 0) {
                 Array.from(task.xhrs).forEach((xhr) => xhr.abort());
             }
