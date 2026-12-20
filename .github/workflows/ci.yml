@@ -65,6 +65,10 @@ jobs:
           cache: npm
           cache-dependency-path: worker/package-lock.json
 
+      - name: Test browser UI
+        working-directory: web
+        run: npm test
+
       - name: Install worker dependencies
         run: npm ci
 

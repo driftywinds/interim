@@ -40,13 +40,13 @@
     </section>
 
     <div id="upload-auth-status" class="upload-auth-status" hidden>
-        <span>Uploads unlocked for user hash <code id="upload-auth-prefix"></code></span>
+        <span><span id="upload-auth-label">Uploads unlocked for user hash</span> <code id="upload-auth-prefix"></code></span>
         <button type="button" class="link-button" id="forget-upload-hash">Forget</button>
     </div>
 
     <div id="drop-zone" class="upload-zone">
         <input type="file" id="file-input" name="file" multiple>
-        <span class="hint">Drop files here · up to {{bytes .Status.MaxFileSize}} per file</span>
+        <span id="file-hint" class="hint">Drop files here · {{if .Status.MaxFileSize}}up to {{bytes .Status.MaxFileSize}} per file{{else}}no per-file limit{{end}}</span>
     </div>
 
     <div class="upload-actions">

@@ -5,8 +5,12 @@ Go 1.27 is used in the Docker image.
 ```sh
 go test ./...
 go vet ./...
+npm --prefix web test
 go run ./cmd/interim
 ```
+
+The browser tests in `web/test/*.test.cjs` use Node.js 22+ with a simulated
+DOM and local responses. They run in the CI worker job without a live bucket.
 
 Every major change is delivered as a pull request with its own unit tests, and
 CI must pass before the PR can merge. See [Contributing](../CONTRIBUTING.md)

@@ -34,9 +34,15 @@ When `PUBLIC_UPLOADS_ENABLED=false`, the home page asks for an admin-issued
 user hash. It validates the hash with `GET /api/v1/keys/me`, requires
 `approved: true`, and stores it in `localStorage` under
 `interim.uploadHash.v1`. Future upload intents send it as a bearer token.
+The file picker hint and size checks use the approved hash's per-file limit,
+including unlimited access. Forgetting it restores the instance default.
 Invalid, revoked, or unapproved hashes clear the saved value and reopen the
-prompt. The “Forget” button removes it from the browser. The hash is never put
-in a URL or log line. Anyone with access to that browser profile can read the
+prompt. If validation fails because of a connection problem, rate limit, or
+server error, uploads remain locked and the saved hash stays in this browser.
+Reload to try again. While the browser checks a saved hash, uploads stay
+locked. The “Forget” button removes the saved hash and discards any pending
+verification result. The hash is never put in a URL or log line.
+Anyone with access to that browser profile can read the
 stored value, so treat it like a password.
 
 The download page never receives or displays the delete token. Its download

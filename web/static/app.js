@@ -313,7 +313,8 @@
         const statusURL = app.getAttribute("data-status-url");
         const uploadURL = app.getAttribute("data-upload-url");
         const keyInfoURL = app.getAttribute("data-key-info-url");
-        const maxFileSize = Number(app.getAttribute("data-max-file-size")) || 0;
+        const defaultMaxFileSize = Number(app.getAttribute("data-max-file-size")) || 0;
+        const fileHint = $("#file-hint");
         const restricted = app.getAttribute("data-public-uploads") === "false";
         const input = $("#file-input");
         const dropZone = $("#drop-zone");
@@ -329,6 +330,7 @@
         const gateError = $("#upload-hash-error");
         const gateButton = $("#save-upload-hash");
         const authStatus = $("#upload-auth-status");
+        const authLabel = $("#upload-auth-label");
         const authPrefix = $("#upload-auth-prefix");
         const forgetButton = $("#forget-upload-hash");
         const resumeSection = $("#resume-uploads");
@@ -336,6 +338,8 @@
 
         let accepting = app.getAttribute("data-accepting") === "true";
         let uploadKey = null;
+        let validationGeneration = 0;
+        let maxFileSize = defaultMaxFileSize;
         let localUploads = readUploads();
         let tasks = [];
         let active = 0;
@@ -393,16 +397,31 @@
             if (dropZone) dropZone.classList.toggle("disabled", !ready);
         }
 
-        function showGate(message) {
+        function setFileLimit(limit) {
+            maxFileSize = Number.isFinite(limit) && limit >= 0 ? limit : defaultMaxFileSize;
+            if (fileHint) fileHint.textContent = "Drop files here · " +
+                (maxFileSize ? "up to " + formatBytes(maxFileSize) + " per file" : "no per-file limit");
+        }
+
+        function showGate(message, keepSaved = false) {
             if (!restricted) return;
-            clearSavedHash();
+            validationGeneration++;
+            if (gateButton) gateButton.disabled = false;
+            if (keepSaved) {
+                uploadKey = null;
+                if (authLabel) authLabel.textContent = "Saved user hash (unverified)";
+            } else {
+                clearSavedHash();
+            }
+            setFileLimit(defaultMaxFileSize);
             if (gate) gate.hidden = false;
-            if (authStatus) authStatus.hidden = true;
+            if (authStatus) authStatus.hidden = !keepSaved;
             showGateError(message || "");
             updateUploadAvailability();
         }
 
         function showUnlocked(prefix) {
+            if (authLabel) authLabel.textContent = "Uploads unlocked for user hash";
             if (gate) gate.hidden = true;
             if (authStatus) authStatus.hidden = false;
             if (authPrefix) {
@@ -423,20 +442,26 @@
             }
             const body = await response.json().catch(() => null);
             if (!response.ok) {
-                const message = body && body.error && body.error.message
-                    ? body.error.message
-                    : "The user hash is invalid or revoked.";
-                throw new Error(message);
+                const rejected = response.status === 401 || response.status === 403;
+                const fallback = rejected ? "The user hash is invalid or revoked." : "Could not verify the user hash. Try again later.";
+                const error = new Error(body?.error?.message || fallback);
+                error.rejected = rejected;
+                throw error;
             }
-            if (!body || !body.approved) {
-                throw new Error("This user hash is valid but is not approved for uploads.");
+            if (body?.approved === false) {
+                const error = new Error("This user hash is valid but is not approved for uploads.");
+                error.rejected = true;
+                throw error;
             }
+            if (body?.approved !== true) throw new Error("Could not verify the user hash. Try again later.");
             return body;
         }
 
-        function unlockWithHash(hash, prefix, persist) {
+        function unlockWithHash(hash, info, savedPrefix) {
             uploadKey = hash;
-            if (persist) saveHash(hash, prefix);
+            const prefix = info.key_prefix || savedPrefix || "";
+            saveHash(hash, prefix);
+            setFileLimit(info.max_file_size_bytes);
             showUnlocked(prefix);
             showGateError("");
             if (gateInput) gateInput.value = "";
@@ -450,14 +475,18 @@
                 showGate("");
                 return;
             }
+            const generation = ++validationGeneration;
             if (gate) gate.hidden = true;
-            if (authStatus) authStatus.hidden = false;
+            if (authLabel) authLabel.textContent = "Checking saved user hash";
             if (authPrefix) authPrefix.textContent = (saved.prefix || "saved") + "…";
+            if (authStatus) authStatus.hidden = false;
             try {
                 const info = await validateHash(saved.hash);
-                unlockWithHash(saved.hash, info.key_prefix || saved.prefix || "", true);
+                if (generation !== validationGeneration) return;
+                unlockWithHash(saved.hash, info, saved.prefix);
             } catch (err) {
-                showGate(err.message || "The saved user hash could not be verified.");
+                if (generation !== validationGeneration) return;
+                showGate(err.message || "The saved user hash could not be verified.", !err.rejected);
             }
         }
 
@@ -1339,16 +1368,19 @@
                     showGateError("That does not look like an interim user hash. It should start with interim_.");
                     return;
                 }
+                const generation = ++validationGeneration;
                 if (gateButton) gateButton.disabled = true;
                 showGateError("");
                 try {
                     const info = await validateHash(hash);
-                    unlockWithHash(hash, info.key_prefix || "", true);
+                    if (generation !== validationGeneration) return;
+                    unlockWithHash(hash, info);
                     toast("Uploads unlocked");
                 } catch (err) {
+                    if (generation !== validationGeneration) return;
                     showGateError(err.message || "Could not verify that user hash.");
                 } finally {
-                    if (gateButton) gateButton.disabled = false;
+                    if (gateButton && generation === validationGeneration) gateButton.disabled = false;
                 }
             });
         }
