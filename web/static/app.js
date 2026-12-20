@@ -677,17 +677,22 @@
             retry.type = "button";
             retry.className = "link-button";
             retry.textContent = "Retry";
+            retry.setAttribute("aria-label", "Retry " + task.file.name);
             retry.hidden = true;
             retry.addEventListener("click", () => retryTask(task));
             const cancel = document.createElement("button");
             cancel.type = "button";
             cancel.className = "link-button";
             cancel.textContent = "Cancel";
+            cancel.setAttribute("aria-label", "Cancel " + task.file.name);
             cancel.addEventListener("click", () => abortTask(task));
             head.append(name, retry, cancel);
 
             const progress = document.createElement("div");
             progress.className = "progress";
+            progress.setAttribute("role", "progressbar");
+            progress.setAttribute("aria-label", "Upload " + task.file.name);
+            progress.setAttribute("aria-valuenow", "0");
             const bar = document.createElement("div");
             bar.className = "progress-bar";
             progress.appendChild(bar);
@@ -702,14 +707,17 @@
 
             li.append(head, progress, stats);
             if (queue) queue.appendChild(li);
-            task.el = {li, bar, left, right, cancel, retry};
+            task.el = {li, progress, bar, left, right, cancel, retry};
         }
 
         function updateTask(task, text, percent, danger) {
             if (!task.el) return;
             task.el.left.textContent = text;
-            task.el.right.textContent = Math.max(0, Math.min(100, Math.round(percent))) + "%";
-            task.el.bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
+            const bounded = Math.max(0, Math.min(100, percent));
+            const rounded = Math.round(bounded);
+            task.el.progress.setAttribute("aria-valuenow", rounded);
+            task.el.right.textContent = rounded + "%";
+            task.el.bar.style.width = bounded + "%";
             task.el.bar.classList.toggle("danger", Boolean(danger));
         }
 

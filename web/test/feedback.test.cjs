@@ -32,3 +32,41 @@ test("mixed selections report every rejected file and start the rest", () => {
     get("upload-button").click();
     assert.equal(get("upload-error").hidden, true);
 });
+
+test("picker describes the limit and each file has named controls and progress", async () => {
+    const template = require("node:fs").readFileSync(require("node:path").join(__dirname, "../templates/home.html"), "utf8");
+    const picker = template.match(/<input [^>]*id="file-input"[^>]*>/)[0];
+    assert.match(picker, /aria-label="Choose files"/);
+    assert.match(picker, /aria-describedby="file-hint"/);
+    assert.match(template, /id="file-hint"/);
+
+    const listeners = [];
+    class Transfer {
+        upload = {addEventListener: (_, fn) => listeners.push(fn)};
+        open() {}
+        addEventListener() {}
+        send() {}
+    }
+    const {get} = home({
+        XMLHttpRequest: Transfer,
+        fetch: url => url === "/api/v1/uploads" ? response(200, {url: "/put", upload_token: "test"}) : undefined
+    });
+    const files = [{name: "one", size: 10}, {name: "two", size: 20}];
+    get("file-input").files = files;
+    get("upload-button").click();
+    await flush();
+    for (const [i, file] of files.entries()) {
+        const [head, progress, stats] = get("upload-queue").children[i].children;
+        for (const button of head.children.slice(1)) {
+            assert.equal(button.getAttribute("aria-label"), button.textContent + " " + file.name);
+        }
+        assert.equal(progress.getAttribute("role"), "progressbar");
+        assert.equal(progress.getAttribute("aria-label"), "Upload " + file.name);
+        assert.equal(progress.getAttribute("aria-valuenow"), "0");
+        for (const [loaded, expected] of [[1, "33"], [4, "100"]]) {
+            listeners[i]({loaded, total: 3, lengthComputable: true});
+            assert.equal(progress.getAttribute("aria-valuenow"), expected);
+            assert.equal(stats.children[1].textContent, expected + "%");
+        }
+    }
+});

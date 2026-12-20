@@ -9,6 +9,9 @@ The home page does not show storage usage, reservations or file counts. It shows
 the retention rule, upload availability and a capacity warning when full.
 The warning clears when space returns. Status checks leave other errors visible.
 
+The picker describes the file limit. Screen readers identify each progress bar,
+Retry and Cancel by filename.
+
 For mixed selections, the uploader identifies every empty or oversized file
 and queues the remaining files.
 
