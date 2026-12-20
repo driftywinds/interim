@@ -496,9 +496,6 @@
             app.setAttribute("data-accepting", accepting ? "true" : "false");
             updateUploadAvailability();
             if (fullWarning) fullWarning.hidden = accepting;
-            if (!accepting) {
-                showError("Storage maxed out — please try again later.");
-            }
             if (accepting && !wasAccepting) startNext();
         }
 
@@ -717,13 +714,10 @@
         }
 
         function enqueue(files) {
+            if (!accepting) return;
             showError("");
             if (restricted && !uploadKey) {
                 showGate("Enter your approved user hash before uploading.");
-                return;
-            }
-            if (!accepting) {
-                showError("Storage maxed out — please try again later.");
                 return;
             }
             let added = 0;
