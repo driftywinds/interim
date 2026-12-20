@@ -115,6 +115,11 @@ an unrelated global version. `go test -count=1` is deliberate: it bypasses the
 test cache as CI does. The Go tests cover config parsing, storage wrapper logic,
 the download signer, the SQLite store and migrations, and server/upload flows.
 
+For browser changes, run `npm --prefix web test` from the repository root.
+The CI worker job runs these Node.js 22+ tests from `web/test/*.test.cjs`.
+Use the shared simulated DOM in `web/test/home.cjs` for uploader regressions.
+Browser tests need no dependency installation or storage provider.
+
 If anything under `worker/` changed:
 
 ```sh
@@ -442,8 +447,8 @@ not put credentials or private infrastructure details in it. Link the issue or
 motivation, call out migrations/compatibility/rollback, and list the
 corresponding docs-site change. Keep PRs focused and small. CI must pass before
 merge: the Go job `test` checks formatting, unit tests with `-count=1`, vet,
-and build; the Worker job `worker` runs `npm ci`, the syntax check, and
-`npm test`. The PR head must be green and up to date. The maintainer reviews
+and build; the `worker` job runs browser tests, then `npm ci`,
+the Worker syntax check and Worker tests. The PR head must be green and up to date. The maintainer reviews
 and merges.
 
 Dependabot is configured for Go modules, `/worker` npm, GitHub Actions, and
