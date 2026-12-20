@@ -643,6 +643,12 @@
                 if (response.status === 204 || response.status === 404 || response.status === 410) {
                     localUploads = localUploads.filter((entry) => entry.id !== item.id);
                     completed = completed.filter((entry) => entry.id !== item.id);
+                    tasks.forEach((task) => {
+                        if (task.fileID !== item.id || !task.el || !task.el.open) return;
+                        task.el.open.remove();
+                        task.el.open = null;
+                        updateTask(task, "Deleted", 100, false);
+                    });
                     writeUploads(localUploads);
                     renderLocal();
                     updateCopyButton();
@@ -1196,6 +1202,7 @@
 
         function handleUploadSuccess(task, intent, file) {
             task.status = "done";
+            task.fileID = file.id;
             completed.push(file);
             localUploads.unshift({
                 id: file.id,
@@ -1215,6 +1222,7 @@
                 const open = document.createElement("a");
                 open.href = filePagePath(file.id);
                 open.textContent = "Open file";
+                task.el.open = open;
                 task.el.li.appendChild(open);
             }
             if (task.multipartSession) {

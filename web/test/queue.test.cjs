@@ -99,3 +99,30 @@ test("bulk cancel leaves finalization alone and never starts the backlog", async
     assert.equal(requests.some(r => /^\/[cde]\/status$/.test(r.url)), false);
     assert.equal(requests.filter(r => r.url.endsWith("/abort")).length, 4);
 });
+
+for (const status of [204, 404, 410, 500]) {
+    test("deleting a completed file updates only its queue link on HTTP " + status, async () => {
+        const {get, clipboard} = resume(["a", "b"], url => {
+            if (url === "/a/status" || url === "/b/status") return response(200, {state: "committed"});
+            if (url === "/a/complete") return completed("a");
+            if (url === "/b/complete") return completed("b");
+            if (url === "/api/v1/files/a") return response(status);
+        });
+        await flush();
+        const [a, b] = get("upload-queue").children;
+        assert.equal(a.children.at(-1).href, "/f/a");
+        const row = get("local-uploads").children.find(item => item.textContent.includes("a.txt"));
+        row.children[3].children[0].children.find(button => button.textContent === "Delete").click();
+        await flush();
+        assert.equal(b.children.at(-1).href, "/f/b");
+        get("copy-links").click();
+        if (status === 500) {
+            assert.equal(a.children.at(-1).href, "/f/a");
+            assert.match(clipboard[0], /\/f\/a/);
+        } else {
+            assert.equal(a.children.some(child => child.tagName === "A"), false);
+            assert.match(a.textContent, /Deleted/);
+            assert.equal(clipboard[0], "/f/b");
+        }
+    });
+}

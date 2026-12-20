@@ -98,3 +98,6 @@ the result again without resending any parts.
 
 Cancel stops queued and active transfers. Files already being verified or
 finalized continue to completion and are excluded from the cancellation count.
+
+Deleting a file from browser history also removes its queue link and marks
+the row as deleted. If deletion fails, the link stays available.
