@@ -73,3 +73,29 @@ test("throttled recovery preserves the session for retry", async () => {
     assert.equal(attempts, 2);
     assert.equal(JSON.parse(storage.get("interim.uploads.v1"))[0].id, "a");
 });
+
+test("finalization alone offers no cancel action", async () => {
+    const {get} = resume(["a"], url => {
+        if (url === "/a/status") return response(200, {state: "committed"});
+    });
+    await flush();
+    assert.equal(get("cancel-button").disabled, true);
+    assert.equal(get("upload-queue").children[0].children[0].children[2].hidden, true);
+    get("cancel-button").click();
+    assert.doesNotMatch(get("toast").textContent, /canceled/);
+});
+
+test("bulk cancel leaves finalization alone and never starts the backlog", async () => {
+    const {get, requests} = resume(["a", "b", "c", "d", "e"], url => {
+        if (url === "/a/status") return response(200, {state: "committed"});
+    });
+    await flush();
+    assert.equal(get("cancel-button").disabled, false);
+    get("cancel-button").click();
+    await flush();
+    assert.equal(get("toast").textContent, "4 uploads canceled");
+    assert.equal(get("cancel-button").disabled, true);
+    assert.equal(requests.some(r => r.url === "/a/abort"), false);
+    assert.equal(requests.some(r => /^\/[cde]\/status$/.test(r.url)), false);
+    assert.equal(requests.filter(r => r.url.endsWith("/abort")).length, 4);
+});

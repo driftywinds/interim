@@ -766,6 +766,7 @@
         }
 
         function startNext() {
+            updateCancelButton();
             if (!accepting || (restricted && !uploadKey)) return;
             while (active < 2) {
                 const task = tasks.find((item) => item.status === "queued");
@@ -785,7 +786,6 @@
             }
             task.status = "creating";
             active++;
-            if (cancelButton) cancelButton.disabled = false;
 
             if (task.multipartSession) {
                 updateTask(task, "Checking interrupted upload…", 0, false);
@@ -917,7 +917,7 @@
 
             xhr.addEventListener("load", () => {
                 if (xhr.status >= 200 && xhr.status < 300) {
-                    task.status = "completing";
+                    beginCompletion(task);
                     updateTask(task, "Verifying upload…", 100, false);
                     completeUploadIntent(intent).then((file) => {
                         handleUploadSuccess(task, intent, file);
@@ -1130,7 +1130,7 @@
         }
 
         async function finishMultipart(task, session) {
-            task.status = "completing";
+            beginCompletion(task);
             updateTask(task, "Finishing upload…", 100, false);
             const file = await completeUploadIntent({
                 complete_url: session.completeURL,
@@ -1275,39 +1275,35 @@
             return new Promise((resolve) => window.setTimeout(resolve, ms));
         }
 
+        function canCancel(task) {
+            return task.status === "queued" || task.status === "creating" || task.status === "uploading";
+        }
+
+        function updateCancelButton() {
+            if (cancelButton) cancelButton.disabled = !tasks.some(canCancel);
+        }
+
+        function beginCompletion(task) {
+            task.status = "completing";
+            if (task.el) task.el.cancel.hidden = true;
+            updateCancelButton();
+        }
+
         function finishTask(task) {
             if (task.finished) return;
             task.finished = true;
             active = Math.max(0, active - 1);
             if (task.el) task.el.cancel.hidden = true;
-            if (cancelButton) cancelButton.disabled = !tasks.some((item) => item.status === "creating" || item.status === "uploading" || item.status === "completing" || item.status === "queued");
             startNext();
         }
 
         function abortTask(task) {
-            if (task.status === "queued") {
-                task.status = "canceled";
-                updateTask(task, "Canceled", 0, true);
-                if (task.el) {
-                    task.el.cancel.hidden = true;
-                    if (task.el.retry) task.el.retry.hidden = true;
-                }
-                if (task.multipartSession) {
-                    const session = task.multipartSession;
-                    removeMultipartSession(session.id);
-                    task.multipartSession = null;
-                    renderResumeSessions();
-                    abortMultipartSession(session, false);
-                }
-                return;
-            }
-            if (task.status === "completing") {
-                toast("Finalizing upload; please wait.");
-                return;
-            }
+            if (!canCancel(task)) return;
+            const queued = task.status === "queued";
             task.status = "canceled";
             updateTask(task, "Canceled", 0, true);
             if (task.el) task.el.cancel.hidden = true;
+            updateCancelButton();
             if (task.xhrs && task.xhrs.size > 0) {
                 Array.from(task.xhrs).forEach((xhr) => xhr.abort());
             }
@@ -1318,13 +1314,10 @@
                 task.multipartSession = null;
                 renderResumeSessions();
                 abortMultipartSession(session, false);
-                finishTask(task);
-                return;
-            }
-            if (task.intent) {
+            } else if (task.intent) {
                 abortUploadIntent(task.intent, false);
-                finishTask(task);
             }
+            if (!queued) finishTask(task);
         }
 
         if (uploadButton) {
@@ -1341,10 +1334,12 @@
 
         if (cancelButton) {
             cancelButton.addEventListener("click", () => {
-                tasks.forEach((task) => {
-                    if (task.status === "creating" || task.status === "uploading" || task.status === "queued") abortTask(task);
-                });
-                toast("Uploads canceled");
+                const pending = tasks.filter(canCancel);
+                if (!pending.length) return;
+                // Releasing an active slot starts the next queued transfer.
+                pending.filter(task => task.status === "queued").forEach(abortTask);
+                pending.filter(canCancel).forEach(abortTask);
+                toast(pending.length === 1 ? "1 upload canceled" : pending.length + " uploads canceled");
             });
         }
 

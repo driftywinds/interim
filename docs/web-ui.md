@@ -95,3 +95,6 @@ session. A late status response cannot restart the transfer.
 If a multipart upload finished but the browser missed the response, select
 the same file to recover its link and delete control. The browser requests
 the result again without resending any parts.
+
+Cancel stops queued and active transfers. Files already being verified or
+finalized continue to completion and are excluded from the cancellation count.
