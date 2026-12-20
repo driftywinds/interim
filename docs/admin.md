@@ -26,6 +26,9 @@ when each upload commits, so later hash or instance changes apply to new files
 only. Existing hashes with stored concrete limits, including older self-service
 hashes, remain pinned to those values until an admin clears their limit fields.
 
+The editable file-size field shows the exact byte count when a shorter label
+would round it. Saving a retention change leaves that byte count intact.
+
 The **User hashes** table is paginated at 50 hashes per page. Self-service hash
 creation is also bounded by `MAX_UNAPPROVED_KEYS` (default `1000`; `0` disables
 the cap). Admin-created hashes are approved and do not count toward it. At the

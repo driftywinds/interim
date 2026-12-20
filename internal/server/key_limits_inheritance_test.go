@@ -188,6 +188,16 @@ func TestAdminCreatedHashInheritsUnlessExplicitlyPinned(t *testing.T) {
 	}
 }
 
+func TestFileLimitOverrideRoundTrip(t *testing.T) {
+	for _, limit := range []int64{-1, 0, 1025, 1500 << 20, 1 << 30} {
+		input := fileLimitOverrideInput(limit)
+		got, err := parseLimitFileSize(input, -1)
+		if err != nil || got != limit {
+			t.Errorf("limit %d rendered as %q parsed as %d, err=%v", limit, input, got, err)
+		}
+	}
+}
+
 func TestLimitOverrideInputsKeepInheritanceBlank(t *testing.T) {
 	if got := fileLimitOverrideInput(-1); got != "" {
 		t.Fatalf("inherited file size input = %q, want empty", got)
