@@ -39,3 +39,37 @@ test("canceling a resume ignores late status and leaves the saved session remove
     assert.deepEqual(requests.filter(r => r.url.startsWith("/a/")).map(r => r.url),
         ["/a/status", "/a/abort"]);
 });
+
+function completed(id) {
+    return response(200, {file: {id, name: id + ".txt", size: 10, page_url: "/f/" + id}});
+}
+
+test("committed resume recovers link and delete token without sending parts", async () => {
+    const {get, storage, requests} = resume(["a"], url => {
+        if (url === "/a/status") return response(200, {state: "committed"});
+        if (url === "/a/complete") return completed("a");
+    });
+    await flush();
+    assert.deepEqual(requests.filter(r => r.url.startsWith("/a/")).map(r => r.url),
+        ["/a/status", "/a/complete"]);
+    assert.equal(get("upload-queue").children[0].children.at(-1).href, "/f/a");
+    assert.equal(get("copy-links").disabled, false);
+    assert.equal(JSON.parse(storage.get("interim.uploads.v1"))[0].deleteToken, "delete-a");
+    assert.deepEqual(JSON.parse(storage.get(sessionsKey)), []);
+});
+
+test("throttled recovery preserves the session for retry", async () => {
+    let attempts = 0;
+    const {get, storage} = resume(["a"], url => {
+        if (url === "/a/status") return response(200, {state: "committed"});
+        if (url === "/a/complete") return ++attempts === 1 ? response(429) : completed("a");
+    });
+    await flush();
+    assert.equal(JSON.parse(storage.get(sessionsKey))[0].id, "a");
+    const retry = get("upload-queue").children[0].children[0].children[1];
+    assert.equal(retry.hidden, false);
+    retry.click();
+    await flush();
+    assert.equal(attempts, 2);
+    assert.equal(JSON.parse(storage.get("interim.uploads.v1"))[0].id, "a");
+});

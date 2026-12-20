@@ -1171,12 +1171,9 @@
                 throw err;
             }
             if (body.state === "committed") {
-                removeMultipartSession(session.id);
-                task.multipartSession = null;
-                renderResumeSessions();
-                task.status = "done";
-                updateTask(task, "Already completed", 100, false);
-                finishTask(task);
+                // A previous completion response was lost. Replay the idempotent
+                // request to recover the file metadata and keep the delete token.
+                await finishMultipart(task, session);
                 return;
             }
             if (body.mode !== "multipart" || body.state !== "pending") {

@@ -91,3 +91,7 @@ See [Admin](admin.md) for generating and approving user hashes, and
 
 Canceling while the browser checks an interrupted upload removes the saved
 session. A late status response cannot restart the transfer.
+
+If a multipart upload finished but the browser missed the response, select
+the same file to recover its link and delete control. The browser requests
+the result again without resending any parts.
