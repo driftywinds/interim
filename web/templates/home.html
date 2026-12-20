@@ -45,7 +45,7 @@
     </div>
 
     <div id="drop-zone" class="upload-zone">
-        <input type="file" id="file-input" name="file" multiple>
+        <input type="file" id="file-input" name="file" multiple aria-label="Choose files" aria-describedby="file-hint">
         <span id="file-hint" class="hint">Drop files here · {{if .Status.MaxFileSize}}up to {{bytes .Status.MaxFileSize}} per file{{else}}no per-file limit{{end}}</span>
     </div>
 

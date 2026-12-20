@@ -496,9 +496,6 @@
             app.setAttribute("data-accepting", accepting ? "true" : "false");
             updateUploadAvailability();
             if (fullWarning) fullWarning.hidden = accepting;
-            if (!accepting) {
-                showError("Storage maxed out — please try again later.");
-            }
             if (accepting && !wasAccepting) startNext();
         }
 
@@ -643,6 +640,12 @@
                 if (response.status === 204 || response.status === 404 || response.status === 410) {
                     localUploads = localUploads.filter((entry) => entry.id !== item.id);
                     completed = completed.filter((entry) => entry.id !== item.id);
+                    tasks.forEach((task) => {
+                        if (task.fileID !== item.id || !task.el || !task.el.open) return;
+                        task.el.open.remove();
+                        task.el.open = null;
+                        updateTask(task, "Deleted", 100, false);
+                    });
                     writeUploads(localUploads);
                     renderLocal();
                     updateCopyButton();
@@ -674,17 +677,22 @@
             retry.type = "button";
             retry.className = "link-button";
             retry.textContent = "Retry";
+            retry.setAttribute("aria-label", "Retry " + task.file.name);
             retry.hidden = true;
             retry.addEventListener("click", () => retryTask(task));
             const cancel = document.createElement("button");
             cancel.type = "button";
             cancel.className = "link-button";
             cancel.textContent = "Cancel";
+            cancel.setAttribute("aria-label", "Cancel " + task.file.name);
             cancel.addEventListener("click", () => abortTask(task));
             head.append(name, retry, cancel);
 
             const progress = document.createElement("div");
             progress.className = "progress";
+            progress.setAttribute("role", "progressbar");
+            progress.setAttribute("aria-label", "Upload " + task.file.name);
+            progress.setAttribute("aria-valuenow", "0");
             const bar = document.createElement("div");
             bar.className = "progress-bar";
             progress.appendChild(bar);
@@ -699,35 +707,36 @@
 
             li.append(head, progress, stats);
             if (queue) queue.appendChild(li);
-            task.el = {li, bar, left, right, cancel, retry};
+            task.el = {li, progress, bar, left, right, cancel, retry};
         }
 
         function updateTask(task, text, percent, danger) {
             if (!task.el) return;
             task.el.left.textContent = text;
-            task.el.right.textContent = Math.max(0, Math.min(100, Math.round(percent))) + "%";
-            task.el.bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
+            const bounded = Math.max(0, Math.min(100, percent));
+            const rounded = Math.round(bounded);
+            task.el.progress.setAttribute("aria-valuenow", rounded);
+            task.el.right.textContent = rounded + "%";
+            task.el.bar.style.width = bounded + "%";
             task.el.bar.classList.toggle("danger", Boolean(danger));
         }
 
         function enqueue(files) {
+            if (!accepting) return;
             showError("");
             if (restricted && !uploadKey) {
                 showGate("Enter your approved user hash before uploading.");
                 return;
             }
-            if (!accepting) {
-                showError("Storage maxed out — please try again later.");
-                return;
-            }
+            const rejected = [];
             let added = 0;
             for (const file of files) {
                 if (file.size === 0) {
-                    showError("\"" + file.name + "\" is empty.");
+                    rejected.push("\"" + file.name + "\" is empty.");
                     continue;
                 }
                 if (maxFileSize > 0 && file.size > maxFileSize) {
-                    showError("\"" + file.name + "\" is larger than the " + formatBytes(maxFileSize) + " per-file limit.");
+                    rejected.push("\"" + file.name + "\" is larger than the " + formatBytes(maxFileSize) + " per-file limit.");
                     continue;
                 }
                 const session = findMultipartSession(file);
@@ -758,6 +767,7 @@
                 addTaskRow(task);
                 added++;
             }
+            if (rejected.length) showError(rejected.join(" "));
             if (added > 0 && queue) queue.hidden = false;
             if (added > 0) {
                 renderResumeSessions();
@@ -766,6 +776,7 @@
         }
 
         function startNext() {
+            updateCancelButton();
             if (!accepting || (restricted && !uploadKey)) return;
             while (active < 2) {
                 const task = tasks.find((item) => item.status === "queued");
@@ -785,7 +796,6 @@
             }
             task.status = "creating";
             active++;
-            if (cancelButton) cancelButton.disabled = false;
 
             if (task.multipartSession) {
                 updateTask(task, "Checking interrupted upload…", 0, false);
@@ -917,7 +927,7 @@
 
             xhr.addEventListener("load", () => {
                 if (xhr.status >= 200 && xhr.status < 300) {
-                    task.status = "completing";
+                    beginCompletion(task);
                     updateTask(task, "Verifying upload…", 100, false);
                     completeUploadIntent(intent).then((file) => {
                         handleUploadSuccess(task, intent, file);
@@ -1130,7 +1140,7 @@
         }
 
         async function finishMultipart(task, session) {
-            task.status = "completing";
+            beginCompletion(task);
             updateTask(task, "Finishing upload…", 100, false);
             const file = await completeUploadIntent({
                 complete_url: session.completeURL,
@@ -1157,6 +1167,7 @@
                 cache: "no-store"
             });
             const body = await response.json().catch(() => null);
+            if (task.status === "canceled") return;
             if (!response.ok || !body) {
                 if ([401, 403, 404, 410].includes(response.status)) {
                     removeMultipartSession(session.id);
@@ -1170,12 +1181,9 @@
                 throw err;
             }
             if (body.state === "committed") {
-                removeMultipartSession(session.id);
-                task.multipartSession = null;
-                renderResumeSessions();
-                task.status = "done";
-                updateTask(task, "Already completed", 100, false);
-                finishTask(task);
+                // A previous completion response was lost. Replay the idempotent
+                // request to recover the file metadata and keep the delete token.
+                await finishMultipart(task, session);
                 return;
             }
             if (body.mode !== "multipart" || body.state !== "pending") {
@@ -1198,6 +1206,7 @@
 
         function handleUploadSuccess(task, intent, file) {
             task.status = "done";
+            task.fileID = file.id;
             completed.push(file);
             localUploads.unshift({
                 id: file.id,
@@ -1217,6 +1226,7 @@
                 const open = document.createElement("a");
                 open.href = filePagePath(file.id);
                 open.textContent = "Open file";
+                task.el.open = open;
                 task.el.li.appendChild(open);
             }
             if (task.multipartSession) {
@@ -1277,37 +1287,35 @@
             return new Promise((resolve) => window.setTimeout(resolve, ms));
         }
 
+        function canCancel(task) {
+            return task.status === "queued" || task.status === "creating" || task.status === "uploading";
+        }
+
+        function updateCancelButton() {
+            if (cancelButton) cancelButton.disabled = !tasks.some(canCancel);
+        }
+
+        function beginCompletion(task) {
+            task.status = "completing";
+            if (task.el) task.el.cancel.hidden = true;
+            updateCancelButton();
+        }
+
         function finishTask(task) {
             if (task.finished) return;
             task.finished = true;
             active = Math.max(0, active - 1);
             if (task.el) task.el.cancel.hidden = true;
-            if (cancelButton) cancelButton.disabled = !tasks.some((item) => item.status === "creating" || item.status === "uploading" || item.status === "completing" || item.status === "queued");
             startNext();
         }
 
         function abortTask(task) {
-            if (task.status === "queued") {
-                task.status = "canceled";
-                updateTask(task, "Canceled", 0, true);
-                if (task.el) {
-                    task.el.cancel.hidden = true;
-                    if (task.el.retry) task.el.retry.hidden = true;
-                }
-                if (task.multipartSession) {
-                    const session = task.multipartSession;
-                    removeMultipartSession(session.id);
-                    task.multipartSession = null;
-                    renderResumeSessions();
-                    abortMultipartSession(session, false);
-                }
-                return;
-            }
-            if (task.status === "completing") {
-                toast("Finalizing upload; please wait.");
-                return;
-            }
+            if (!canCancel(task)) return;
+            const queued = task.status === "queued";
             task.status = "canceled";
+            updateTask(task, "Canceled", 0, true);
+            if (task.el) task.el.cancel.hidden = true;
+            updateCancelButton();
             if (task.xhrs && task.xhrs.size > 0) {
                 Array.from(task.xhrs).forEach((xhr) => xhr.abort());
             }
@@ -1318,13 +1326,10 @@
                 task.multipartSession = null;
                 renderResumeSessions();
                 abortMultipartSession(session, false);
-                finishTask(task);
-                return;
-            }
-            if (task.intent) {
+            } else if (task.intent) {
                 abortUploadIntent(task.intent, false);
-                finishTask(task);
             }
+            if (!queued) finishTask(task);
         }
 
         if (uploadButton) {
@@ -1341,10 +1346,12 @@
 
         if (cancelButton) {
             cancelButton.addEventListener("click", () => {
-                tasks.forEach((task) => {
-                    if (task.status === "creating" || task.status === "uploading" || task.status === "queued") abortTask(task);
-                });
-                toast("Uploads canceled");
+                const pending = tasks.filter(canCancel);
+                if (!pending.length) return;
+                // Releasing an active slot starts the next queued transfer.
+                pending.filter(task => task.status === "queued").forEach(abortTask);
+                pending.filter(canCancel).forEach(abortTask);
+                toast(pending.length === 1 ? "1 upload canceled" : pending.length + " uploads canceled");
             });
         }
 

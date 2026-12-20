@@ -7,6 +7,13 @@ the UI reports that and tells the user to try again.
 
 The home page does not show storage usage, reservations or file counts. It shows
 the retention rule, upload availability and a capacity warning when full.
+The warning clears when space returns. Status checks leave other errors visible.
+
+The picker describes the file limit. Screen readers identify each progress bar,
+Retry and Cancel by filename.
+
+For mixed selections, the uploader identifies every empty or oversized file
+and queues the remaining files.
 
 When multipart uploads are enabled and a file exceeds the configured threshold,
 the browser uploads parts concurrently, retries failed parts independently, and
@@ -86,3 +93,18 @@ native controls, automatic light/dark mode, and monospace filenames.
 
 See [Admin](admin.md) for generating and approving user hashes, and
 [API](api.md) for the same flow from scripts.
+
+## Upload queue
+
+Canceling while the browser checks an interrupted upload removes the saved
+session. A late status response cannot restart the transfer.
+
+If a multipart upload finished but the browser missed the response, select
+the same file to recover its link and delete control. The browser requests
+the result again without resending any parts.
+
+Cancel stops queued and active transfers. Files already being verified or
+finalized continue to completion and are excluded from the cancellation count.
+
+Deleting a file from browser history also removes its queue link and marks
+the row as deleted. If deletion fails, the link stays available.
